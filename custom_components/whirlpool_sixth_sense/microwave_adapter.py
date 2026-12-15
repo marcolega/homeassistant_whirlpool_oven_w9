@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 from typing import Any
 
 from whirlpool.appliancesmanager import AppliancesManager
@@ -11,6 +12,37 @@ try:
     from whirlpool.httpapi.microwave import Microwave as HttpMicrowave
 except ImportError:  # whirlpool-sixth-sense without the HTTP microwave
     HttpMicrowave = None  # type: ignore[assignment,misc]
+
+try:
+    from whirlpool.httpapi.microwave import (
+        PROGRAM_SPECS,
+        MicrowaveProgram,
+        ProgramSpec,
+    )
+except ImportError:  # whirlpool-sixth-sense without microwave programs
+    PROGRAM_SPECS = None  # type: ignore[assignment]
+    MicrowaveProgram = None  # type: ignore[assignment,misc]
+    ProgramSpec = None  # type: ignore[assignment,misc]
+
+
+def programs_supported() -> bool:
+    """Whether the installed library can start microwave programs."""
+    return PROGRAM_SPECS is not None
+
+
+@dataclass
+class MicrowaveCookSettings:
+    """Program and parameters chosen in Home Assistant for the next start.
+
+    They live only in Home Assistant until the start button sends them.
+    """
+
+    program: str = "microwave"
+    power_watts: int = 1000
+    target_temp: int = 160
+    duration_minutes: float = 1.0
+    delay_minutes: int = 0
+    preheat: bool = False
 
 
 def discover_microwaves(manager: AppliancesManager) -> list[MicrowaveAdapter]:
@@ -34,6 +66,8 @@ class MicrowaveAdapter:
 
     def __init__(self, microwave: HttpMicrowave) -> None:
         self._microwave = microwave
+        self.settings = MicrowaveCookSettings()
+        self._settings_listeners: list[Callable[[], None]] = []
 
     @property
     def microwave(self) -> HttpMicrowave:
@@ -74,6 +108,42 @@ class MicrowaveAdapter:
 
     def unregister_callback(self, callback: Callable[[], None]) -> None:
         self._microwave.unregister_attr_callback(callback)
+
+    def add_settings_listener(self, listener: Callable[[], None]) -> None:
+        self._settings_listeners.append(listener)
+
+    def remove_settings_listener(self, listener: Callable[[], None]) -> None:
+        if listener in self._settings_listeners:
+            self._settings_listeners.remove(listener)
+
+    def settings_changed(self) -> None:
+        """Let the settings entities refresh, e.g. after a program change."""
+        for listener in list(self._settings_listeners):
+            listener()
+
+    async def start_program(self) -> None:
+        """Start the chosen program, passing only what it takes.
+
+        Raises ValueError with the library's message for a value the
+        program does not accept.
+        """
+        spec: ProgramSpec = PROGRAM_SPECS[MicrowaveProgram(self.settings.program)]
+        settings = self.settings
+        kwargs: dict[str, Any] = {}
+        if spec.power_watts:
+            kwargs["power_watts"] = settings.power_watts
+        if spec.temp_range is not None:
+            kwargs["target_temp"] = settings.target_temp
+        if spec.preheat_selectable:
+            kwargs["preheat"] = settings.preheat
+        if spec.duration_allowed:
+            kwargs["duration_seconds"] = round(settings.duration_minutes * 60)
+        if spec.delay_allowed:
+            kwargs["delay_seconds"] = settings.delay_minutes * 60
+        if not await self._microwave.start_program(
+            MicrowaveProgram(settings.program), **kwargs
+        ):
+            raise RuntimeError("start refused")
 
     def get_diagnostics(self) -> dict[str, Any]:
         raw = self._microwave.get_raw_data() or {}

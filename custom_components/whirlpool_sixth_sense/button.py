@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import WhirlpoolConfigEntry
 from .entity import WhirlpoolMicrowaveEntity, WhirlpoolOvenEntity
-from .microwave_adapter import MicrowaveAdapter
+from .microwave_adapter import MicrowaveAdapter, programs_supported
 from .oven_adapter import TourmalineOvenAdapter
 
 TIMER_ADJUSTMENTS: tuple[tuple[int, str, str], ...] = (
@@ -38,6 +39,11 @@ async def async_setup_entry(
         WhirlpoolMicrowaveStopButton(microwave)
         for microwave in entry.runtime_data.microwaves
     )
+    if programs_supported():
+        entities.extend(
+            WhirlpoolMicrowaveStartButton(microwave)
+            for microwave in entry.runtime_data.microwaves
+        )
     async_add_entities(entities)
 
 
@@ -86,3 +92,23 @@ class WhirlpoolMicrowaveStopButton(WhirlpoolMicrowaveEntity, ButtonEntity):
 
     async def async_press(self) -> None:
         self._ensure_ok(await self._microwave.stop_cook())
+
+
+class WhirlpoolMicrowaveStartButton(WhirlpoolMicrowaveEntity, ButtonEntity):
+    """Start the chosen program with the chosen parameters."""
+
+    _attr_translation_key = "microwave_start"
+    _attr_icon = "mdi:play-circle-outline"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "start")
+
+    async def async_press(self) -> None:
+        try:
+            await self._adapter.start_program()
+        except ValueError as err:
+            raise HomeAssistantError(f"Parametri non validi: {err}") from err
+        except RuntimeError as err:
+            raise HomeAssistantError(
+                "Comando rifiutato o fallito dal cloud Whirlpool."
+            ) from err

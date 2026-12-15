@@ -117,7 +117,30 @@ class WhirlpoolMicrowaveSensorDescription(SensorEntityDescription):
     value_fn: Callable[[HttpMicrowave], StateType]
 
 
-MICROWAVE_STATES = ["idle", "cooking", "paused", "completed", "turningOff"]
+MICROWAVE_STATES = [
+    "idle",
+    "preheating",
+    "preheat_reached",
+    "delayed_start",
+    "cooking",
+    "paused",
+    "completed",
+    "turningOff",
+]
+
+
+def _microwave_state(mwo: HttpMicrowave) -> str | None:
+    # The library folds these into its cavity state (preheating counts as
+    # cooking, preheat reached as paused); tell them apart when it can
+    for getter, state in (
+        ("get_preheating", "preheating"),
+        ("get_preheat_reached", "preheat_reached"),
+        ("get_delayed_start", "delayed_start"),
+    ):
+        if (fn := getattr(mwo, getter, None)) is not None and fn():
+            return state
+    cavity = mwo.get_cavity_state()
+    return cavity.value if cavity is not None else None
 MICROWAVE_TIMER_STATES = ["idle", "running", "paused", "completed"]
 
 MICROWAVE_SENSORS: tuple[WhirlpoolMicrowaveSensorDescription, ...] = (
@@ -127,8 +150,24 @@ MICROWAVE_SENSORS: tuple[WhirlpoolMicrowaveSensorDescription, ...] = (
         device_class=SensorDeviceClass.ENUM,
         options=MICROWAVE_STATES,
         icon="mdi:microwave",
-        value_fn=lambda mwo: state.value
-        if (state := mwo.get_cavity_state()) is not None
+        value_fn=_microwave_state,
+    ),
+    WhirlpoolMicrowaveSensorDescription(
+        key="mwo_temperature",
+        translation_key="current_temperature",
+        device_class=SensorDeviceClass.TEMPERATURE,
+        state_class=SensorStateClass.MEASUREMENT,
+        native_unit_of_measurement=UnitOfTemperature.CELSIUS,
+        value_fn=lambda mwo: mwo.get_display_temperature(),
+    ),
+    WhirlpoolMicrowaveSensorDescription(
+        key="mwo_delay_remaining",
+        translation_key="delay_remaining",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        icon="mdi:clock-start",
+        value_fn=lambda mwo: fn()
+        if (fn := getattr(mwo, "get_delay_time_remaining", None)) is not None
         else None,
     ),
     WhirlpoolMicrowaveSensorDescription(

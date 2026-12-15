@@ -10,12 +10,14 @@ from homeassistant.components.number import (
     NumberEntity,
     NumberMode,
 )
-from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTime
+from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import WhirlpoolConfigEntry
-from .entity import WhirlpoolOvenEntity
+from .entity import WhirlpoolMicrowaveSettingEntity, WhirlpoolOvenEntity
+from .microwave_adapter import MicrowaveAdapter, programs_supported
 from .oven_adapter import TourmalineOvenAdapter
 
 TIMER_DEBOUNCE_SECONDS = 2.0
@@ -31,6 +33,11 @@ async def async_setup_entry(
     for oven in entry.runtime_data.ovens:
         entities.append(WhirlpoolOvenTimerNumber(oven))
         entities.append(WhirlpoolDisplayBrightnessNumber(oven))
+    if programs_supported():
+        for microwave in entry.runtime_data.microwaves:
+            entities.append(WhirlpoolMicrowaveTempNumber(microwave))
+            entities.append(WhirlpoolMicrowaveDurationNumber(microwave))
+            entities.append(WhirlpoolMicrowaveDelayNumber(microwave))
     async_add_entities(entities)
 
 
@@ -114,3 +121,89 @@ class WhirlpoolDisplayBrightnessNumber(WhirlpoolOvenEntity, NumberEntity):
 
     async def async_set_native_value(self, value: float) -> None:
         self._ensure_ok(await self._oven.set_display_brightness(int(round(value))))
+
+
+class _WhirlpoolMicrowaveSettingNumber(
+    WhirlpoolMicrowaveSettingEntity, NumberEntity, RestoreEntity
+):
+    """A numeric cooking parameter for the next microwave start."""
+
+    _attr_mode = NumberMode.BOX
+    _setting: str
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        last = await self.async_get_last_state()
+        if last is None:
+            return
+        try:
+            value = float(last.state)
+        except ValueError:
+            return
+        if self.native_min_value <= value <= self.native_max_value:
+            self._store(value)
+
+    def _store(self, value: float) -> None:
+        setattr(self._adapter.settings, self._setting, value)
+
+    @property
+    def native_value(self) -> float:
+        return float(getattr(self._adapter.settings, self._setting))
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._store(value)
+        self._adapter.settings_changed()
+
+
+class WhirlpoolMicrowaveTempNumber(_WhirlpoolMicrowaveSettingNumber):
+    """Target temperature for the convection and preheat programs."""
+
+    _attr_translation_key = "microwave_target_temp"
+    _attr_icon = "mdi:thermometer"
+    _attr_device_class = NumberDeviceClass.TEMPERATURE
+    _attr_native_unit_of_measurement = UnitOfTemperature.CELSIUS
+    _attr_native_min_value = 30
+    _attr_native_max_value = 225
+    _attr_native_step = 5
+    _setting = "target_temp"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "target_temp")
+
+    def _store(self, value: float) -> None:
+        self._adapter.settings.target_temp = int(round(value))
+
+
+class WhirlpoolMicrowaveDurationNumber(_WhirlpoolMicrowaveSettingNumber):
+    """Cook time for the next start; 0 means no cook time."""
+
+    _attr_translation_key = "microwave_duration"
+    _attr_icon = "mdi:timer-edit-outline"
+    _attr_device_class = NumberDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_native_min_value = 0
+    _attr_native_max_value = 180
+    _attr_native_step = 0.5
+    _setting = "duration_minutes"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "duration")
+
+
+class WhirlpoolMicrowaveDelayNumber(_WhirlpoolMicrowaveSettingNumber):
+    """Delayed start for the next start, on the programs that allow it."""
+
+    _attr_translation_key = "microwave_delay"
+    _attr_icon = "mdi:clock-start"
+    _attr_device_class = NumberDeviceClass.DURATION
+    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_native_min_value = 0
+    _attr_native_max_value = 1440
+    _attr_native_step = 1
+    _setting = "delay_minutes"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "delay")
+
+    def _store(self, value: float) -> None:
+        self._adapter.settings.delay_minutes = int(round(value))

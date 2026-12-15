@@ -71,4 +71,20 @@ class WhirlpoolMicrowaveEntity(WhirlpoolEntity):
 
     def __init__(self, adapter: MicrowaveAdapter, unique_id_suffix: str) -> None:
         super().__init__(adapter, unique_id_suffix)
+        self._adapter = adapter
         self._microwave = adapter.microwave
+
+
+class WhirlpoolMicrowaveSettingEntity(WhirlpoolMicrowaveEntity):
+    """A cooking parameter kept in Home Assistant until the start button.
+
+    Not tied to an appliance attribute: it refreshes when a setting changes.
+    """
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._adapter.add_settings_listener(self._handle_update)
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._adapter.remove_settings_listener(self._handle_update)
+        await super().async_will_remove_from_hass()

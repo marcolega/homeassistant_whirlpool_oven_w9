@@ -7,10 +7,15 @@ from typing import Any
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import WhirlpoolConfigEntry
-from .entity import WhirlpoolMicrowaveEntity, WhirlpoolOvenEntity
-from .microwave_adapter import MicrowaveAdapter
+from .entity import (
+    WhirlpoolMicrowaveEntity,
+    WhirlpoolMicrowaveSettingEntity,
+    WhirlpoolOvenEntity,
+)
+from .microwave_adapter import MicrowaveAdapter, programs_supported
 from .oven_adapter import TourmalineOvenAdapter
 
 
@@ -28,6 +33,11 @@ async def async_setup_entry(
         for microwave in entry.runtime_data.microwaves
         if microwave.microwave.supports_control_lock()
     )
+    if programs_supported():
+        entities.extend(
+            WhirlpoolMicrowavePreheatSwitch(microwave)
+            for microwave in entry.runtime_data.microwaves
+        )
     async_add_entities(entities)
 
 
@@ -69,3 +79,32 @@ class WhirlpoolMicrowaveControlLockSwitch(WhirlpoolMicrowaveEntity, SwitchEntity
 
     async def async_turn_off(self, **kwargs: Any) -> None:
         self._ensure_ok(await self._microwave.set_control_locked(False))
+
+
+class WhirlpoolMicrowavePreheatSwitch(
+    WhirlpoolMicrowaveSettingEntity, SwitchEntity, RestoreEntity
+):
+    """Preheat choice for the next convection bake start."""
+
+    _attr_translation_key = "microwave_preheat"
+    _attr_icon = "mdi:thermometer-chevron-up"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "preheat")
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self.async_get_last_state()) is not None:
+            self._adapter.settings.preheat = last.state == "on"
+
+    @property
+    def is_on(self) -> bool:
+        return self._adapter.settings.preheat
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._adapter.settings.preheat = True
+        self._adapter.settings_changed()
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._adapter.settings.preheat = False
+        self._adapter.settings_changed()

@@ -35,6 +35,9 @@
     "switch": {
       "control_lock": {
         "name": "Blocco tasti"
+      },
+      "microwave_preheat": {
+        "name": "Preriscaldamento"
       }
     },
     "sensor": {
@@ -77,7 +80,10 @@
           "cooking": "In cottura",
           "paused": "In pausa",
           "completed": "Completato",
-          "turningOff": "In spegnimento"
+          "turningOff": "In spegnimento",
+          "preheating": "Preriscaldamento",
+          "preheat_reached": "Preriscaldamento raggiunto",
+          "delayed_start": "Avvio ritardato"
         }
       },
       "microwave_timer_state": {
@@ -97,6 +103,9 @@
       },
       "cycle_count": {
         "name": "Numero cicli"
+      },
+      "delay_remaining": {
+        "name": "Ritardo rimanente"
       }
     },
     "binary_sensor": {
@@ -119,6 +128,15 @@
       },
       "display_brightness": {
         "name": "Luminosità display"
+      },
+      "microwave_target_temp": {
+        "name": "Temperatura programma"
+      },
+      "microwave_duration": {
+        "name": "Tempo di cottura"
+      },
+      "microwave_delay": {
+        "name": "Ritardo avvio"
       }
     },
     "button": {
@@ -136,6 +154,30 @@
       },
       "timer_add_30m": {
         "name": "Timer +30m"
+      },
+      "microwave_start": {
+        "name": "Avvia"
+      }
+    },
+    "select": {
+      "microwave_program": {
+        "name": "Programma",
+        "state": {
+          "microwave": "Microonde",
+          "crisp": "Croccante",
+          "convect_bake": "Termoventilato",
+          "convect_bake_microwave": "Termoventilato + microonde",
+          "grill": "Grill",
+          "grill_microwave": "Grill + microonde",
+          "turbo_grill": "Turbo grill",
+          "turbo_grill_microwave": "Turbo grill + microonde",
+          "rapid_preheat": "Preriscaldamento veloce",
+          "keep_warm": "Mantenere in caldo",
+          "bread_proof": "Lievitazione"
+        }
+      },
+      "microwave_power": {
+        "name": "Potenza microonde"
       }
     }
   }
