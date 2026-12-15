@@ -1,64 +1,47 @@
-"""Home Assistant bus event for every update an appliance sends."""
+"""Home Assistant bus event for every message the Whirlpool cloud sends."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any
+
+from whirlpool.appliancesmanager import AppliancesManager
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN
 
-EVENT_APPLIANCE_UPDATE = f"{DOMAIN}_update"
+EVENT_CLOUD_MESSAGE = f"{DOMAIN}_message"
 
 
-class _Appliance(Protocol):
-    said: str
-    name: str
+def setup_message_events(
+    hass: HomeAssistant,
+    manager: AppliancesManager,
+    appliances: dict[str, tuple[str, str]],
+) -> Callable[[], None] | None:
+    """Fire EVENT_CLOUD_MESSAGE with each event socket message as sent.
 
-    def raw_attributes(self) -> dict[str, str]: ...
-    def register_callback(self, callback: Callable[[], None]) -> None: ...
-    def unregister_callback(self, callback: Callable[[], None]) -> None: ...
+    ``appliances`` maps each SAID to its kind and name. The message is
+    passed whole (attributeMap, processedValueMap with the decoded value
+    names and previous values, timestamp, ...) under ``message``.
 
-
-class ApplianceUpdateEvents:
-    """Fire EVENT_APPLIANCE_UPDATE with the attributes each update changed.
-
-    The library tells callbacks that something changed, not what; the last
-    values seen are kept here to work out the difference.
+    Returns the function that stops the events, or None when the installed
+    whirlpool-sixth-sense cannot pass messages on.
     """
-
-    def __init__(self, hass: HomeAssistant, appliance: _Appliance, kind: str) -> None:
-        self._hass = hass
-        self._appliance = appliance
-        self._kind = kind
-        self._last = appliance.raw_attributes()
-        appliance.register_callback(self._handle_update)
-
-    def stop(self) -> None:
-        self._appliance.unregister_callback(self._handle_update)
+    if not hasattr(manager, "register_message_callback"):
+        return None
 
     @callback
-    def _handle_update(self) -> None:
-        current = self._appliance.raw_attributes()
-        changes = {
-            attr: value
-            for attr, value in current.items()
-            if self._last.get(attr) != value
-        }
-        self._last = current
-        if not changes:
-            return
-        data: dict[str, Any] = {
-            "said": self._appliance.said,
-            "name": self._appliance.name,
-            "appliance": self._kind,
-            "changes": changes,
-        }
-        device = dr.async_get(self._hass).async_get_device(
-            identifiers={(DOMAIN, self._appliance.said)}
-        )
+    def _handle_message(message: dict[str, Any]) -> None:
+        said = message.get("said")
+        data: dict[str, Any] = {"said": said, "message": message}
+        if said in appliances:
+            data["appliance"], data["name"] = appliances[said]
+        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, said)})
         if device is not None:
             data["device_id"] = device.id
-        self._hass.bus.async_fire(EVENT_APPLIANCE_UPDATE, data)
+        hass.bus.async_fire(EVENT_CLOUD_MESSAGE, data)
+
+    manager.register_message_callback(_handle_message)
+    return lambda: manager.unregister_message_callback(_handle_message)

@@ -136,15 +136,6 @@ class MicrowaveAdapter:
             {ATTR_DISPLAY_BRIGHTNESS: str(clamped)}
         )
 
-    def raw_attributes(self) -> dict[str, str]:
-        """Every attribute value the cloud reported, as strings."""
-        raw = self._microwave.get_raw_data() or {}
-        return {
-            key: str(entry.get("value"))
-            for key, entry in raw.get("attributes", {}).items()
-            if isinstance(entry, dict)
-        }
-
     def register_callback(self, callback: Callable[[], None]) -> None:
         self._microwave.register_attr_callback(callback)
 
