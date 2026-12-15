@@ -92,6 +92,10 @@ class WhirlpoolMicrowavePreheatSwitch(
     def __init__(self, microwave: MicrowaveAdapter) -> None:
         super().__init__(microwave, "preheat")
 
+    @property
+    def available(self) -> bool:
+        return super().available and self._adapter.program_spec.preheat_selectable
+
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         if (last := await self.async_get_last_state()) is not None:

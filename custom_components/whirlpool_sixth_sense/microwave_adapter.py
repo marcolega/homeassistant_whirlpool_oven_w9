@@ -116,6 +116,24 @@ class MicrowaveAdapter:
         if listener in self._settings_listeners:
             self._settings_listeners.remove(listener)
 
+    @property
+    def program_spec(self) -> ProgramSpec:
+        """What the chosen program takes."""
+        return PROGRAM_SPECS[MicrowaveProgram(self.settings.program)]
+
+    def select_program(self, program: str) -> None:
+        """Choose a program and bring power and temperature within its limits."""
+        self.settings.program = program
+        spec = self.program_spec
+        settings = self.settings
+        if spec.power_watts and settings.power_watts not in spec.power_watts:
+            lower = [w for w in spec.power_watts if w <= settings.power_watts]
+            settings.power_watts = max(lower) if lower else min(spec.power_watts)
+        if spec.temp_range is not None:
+            low, high = spec.temp_range
+            settings.target_temp = min(max(settings.target_temp, low), high)
+        self.settings_changed()
+
     def settings_changed(self) -> None:
         """Let the settings entities refresh, e.g. after a program change."""
         for listener in list(self._settings_listeners):
@@ -127,7 +145,7 @@ class MicrowaveAdapter:
         Raises ValueError with the library's message for a value the
         program does not accept.
         """
-        spec: ProgramSpec = PROGRAM_SPECS[MicrowaveProgram(self.settings.program)]
+        spec = self.program_spec
         settings = self.settings
         kwargs: dict[str, Any] = {}
         if spec.power_watts:
