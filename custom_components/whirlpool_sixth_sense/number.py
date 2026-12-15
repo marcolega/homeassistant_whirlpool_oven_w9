@@ -17,7 +17,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import WhirlpoolConfigEntry
 from .entity import WhirlpoolMicrowaveSettingEntity, WhirlpoolOvenEntity
-from .microwave_adapter import MicrowaveAdapter, programs_supported
+from .microwave_adapter import MicrowaveAdapter, ProgramSpec, programs_supported
 from .oven_adapter import TourmalineOvenAdapter
 
 TIMER_DEBOUNCE_SECONDS = 2.0
@@ -143,6 +143,14 @@ class _WhirlpoolMicrowaveSettingNumber(
         if self.native_min_value <= value <= self.native_max_value:
             self._store(value)
 
+    def _applies(self, spec: ProgramSpec) -> bool:
+        """Whether the chosen program takes this setting."""
+        return True
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._applies(self._adapter.program_spec)
+
     def _store(self, value: float) -> None:
         setattr(self._adapter.settings, self._setting, value)
 
@@ -170,6 +178,19 @@ class WhirlpoolMicrowaveTempNumber(_WhirlpoolMicrowaveSettingNumber):
     def __init__(self, microwave: MicrowaveAdapter) -> None:
         super().__init__(microwave, "target_temp")
 
+    def _applies(self, spec: ProgramSpec) -> bool:
+        return spec.temp_range is not None
+
+    @property
+    def native_min_value(self) -> float:
+        temp_range = self._adapter.program_spec.temp_range
+        return temp_range[0] if temp_range else self._attr_native_min_value
+
+    @property
+    def native_max_value(self) -> float:
+        temp_range = self._adapter.program_spec.temp_range
+        return temp_range[1] if temp_range else self._attr_native_max_value
+
     def _store(self, value: float) -> None:
         self._adapter.settings.target_temp = int(round(value))
 
@@ -189,6 +210,9 @@ class WhirlpoolMicrowaveDurationNumber(_WhirlpoolMicrowaveSettingNumber):
     def __init__(self, microwave: MicrowaveAdapter) -> None:
         super().__init__(microwave, "duration")
 
+    def _applies(self, spec: ProgramSpec) -> bool:
+        return spec.duration_allowed
+
 
 class WhirlpoolMicrowaveDelayNumber(_WhirlpoolMicrowaveSettingNumber):
     """Delayed start for the next start, on the programs that allow it."""
@@ -204,6 +228,9 @@ class WhirlpoolMicrowaveDelayNumber(_WhirlpoolMicrowaveSettingNumber):
 
     def __init__(self, microwave: MicrowaveAdapter) -> None:
         super().__init__(microwave, "delay")
+
+    def _applies(self, spec: ProgramSpec) -> bool:
+        return spec.delay_allowed
 
     def _store(self, value: float) -> None:
         self._adapter.settings.delay_minutes = int(round(value))

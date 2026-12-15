@@ -49,15 +49,14 @@ class WhirlpoolMicrowaveProgramSelect(
         if (last := await self.async_get_last_state()) and last.state in (
             self.options
         ):
-            self._adapter.settings.program = last.state
+            self._adapter.select_program(last.state)
 
     @property
     def current_option(self) -> str:
         return self._adapter.settings.program
 
     async def async_select_option(self, option: str) -> None:
-        self._adapter.settings.program = option
-        self._adapter.settings_changed()
+        self._adapter.select_program(option)
 
 
 class WhirlpoolMicrowavePowerSelect(
@@ -70,17 +69,28 @@ class WhirlpoolMicrowavePowerSelect(
 
     def __init__(self, microwave: MicrowaveAdapter) -> None:
         super().__init__(microwave, "power")
-        self._attr_options = [
-            str(watts)
-            for watts in PROGRAM_SPECS[MicrowaveProgram.Microwave].power_watts
-        ]
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
+        all_watts = PROGRAM_SPECS[MicrowaveProgram.Microwave].power_watts
         if (last := await self.async_get_last_state()) and last.state in (
-            self.options
+            [str(w) for w in all_watts]
         ):
             self._adapter.settings.power_watts = int(last.state)
+            # Keep the restored power within the restored program's limits.
+            self._adapter.select_program(self._adapter.settings.program)
+
+    @property
+    def available(self) -> bool:
+        return super().available and bool(self._adapter.program_spec.power_watts)
+
+    @property
+    def options(self) -> list[str]:
+        """Only the powers the chosen program accepts."""
+        watts = self._adapter.program_spec.power_watts or PROGRAM_SPECS[
+            MicrowaveProgram.Microwave
+        ].power_watts
+        return [str(w) for w in watts]
 
     @property
     def current_option(self) -> str:
