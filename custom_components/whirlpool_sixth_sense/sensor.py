@@ -13,14 +13,21 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, UnitOfTemperature, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfPower,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
 
 from . import WhirlpoolConfigEntry
-from .entity import WhirlpoolOvenEntity
+from .entity import WhirlpoolMicrowaveEntity, WhirlpoolOvenEntity
+from .microwave_adapter import HttpMicrowave, MicrowaveAdapter
 from .oven_adapter import OvenState, TimerState, TourmalineOvenAdapter
 
 
@@ -103,6 +110,62 @@ OVEN_SENSORS: tuple[WhirlpoolSensorDescription, ...] = (
 )
 
 
+@dataclass(frozen=True, kw_only=True)
+class WhirlpoolMicrowaveSensorDescription(SensorEntityDescription):
+    """Describes a Whirlpool microwave sensor entity."""
+
+    value_fn: Callable[[HttpMicrowave], StateType]
+
+
+MICROWAVE_STATES = ["idle", "cooking", "paused", "completed", "turningOff"]
+MICROWAVE_TIMER_STATES = ["idle", "running", "paused", "completed"]
+
+MICROWAVE_SENSORS: tuple[WhirlpoolMicrowaveSensorDescription, ...] = (
+    WhirlpoolMicrowaveSensorDescription(
+        key="stato",
+        translation_key="microwave_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=MICROWAVE_STATES,
+        icon="mdi:microwave",
+        value_fn=lambda mwo: state.value
+        if (state := mwo.get_cavity_state()) is not None
+        else None,
+    ),
+    WhirlpoolMicrowaveSensorDescription(
+        key="mwo_timer_state",
+        translation_key="microwave_timer_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=MICROWAVE_TIMER_STATES,
+        icon="mdi:progress-check",
+        value_fn=lambda mwo: mwo.get_cook_timer_state(),
+    ),
+    WhirlpoolMicrowaveSensorDescription(
+        key="mwo_remaining",
+        translation_key="remaining_time",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.SECONDS,
+        icon="mdi:timer-sand",
+        value_fn=lambda mwo: mwo.get_cook_time_remaining(),
+    ),
+    WhirlpoolMicrowaveSensorDescription(
+        key="mwo_power",
+        translation_key="cook_power",
+        device_class=SensorDeviceClass.POWER,
+        native_unit_of_measurement=UnitOfPower.WATT,
+        icon="mdi:flash",
+        value_fn=lambda mwo: mwo.get_cook_power_watts(),
+    ),
+    WhirlpoolMicrowaveSensorDescription(
+        key="mwo_cycles",
+        translation_key="cycle_count",
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        icon="mdi:counter",
+        value_fn=lambda mwo: mwo.get_cycle_count(),
+    ),
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: WhirlpoolConfigEntry,
@@ -114,6 +177,11 @@ async def async_setup_entry(
         for description in OVEN_SENSORS:
             entities.append(WhirlpoolOvenSensor(oven, description))
         entities.append(WhirlpoolOvenEndTimeSensor(oven))
+    for microwave in entry.runtime_data.microwaves:
+        entities.extend(
+            WhirlpoolMicrowaveSensor(microwave, description)
+            for description in MICROWAVE_SENSORS
+        )
     async_add_entities(entities)
 
 
@@ -133,6 +201,24 @@ class WhirlpoolOvenSensor(WhirlpoolOvenEntity, SensorEntity):
     @property
     def native_value(self) -> StateType:
         return self.entity_description.value_fn(self._oven)
+
+
+class WhirlpoolMicrowaveSensor(WhirlpoolMicrowaveEntity, SensorEntity):
+    """Generic sensor entity for Whirlpool microwaves."""
+
+    entity_description: WhirlpoolMicrowaveSensorDescription
+
+    def __init__(
+        self,
+        microwave: MicrowaveAdapter,
+        description: WhirlpoolMicrowaveSensorDescription,
+    ) -> None:
+        super().__init__(microwave, f"sensor_{description.key}")
+        self.entity_description = description
+
+    @property
+    def native_value(self) -> StateType:
+        return self.entity_description.value_fn(self._microwave)
 
 
 class WhirlpoolOvenEndTimeSensor(WhirlpoolOvenEntity, SensorEntity):

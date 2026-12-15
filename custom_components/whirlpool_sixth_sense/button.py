@@ -7,7 +7,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import WhirlpoolConfigEntry
-from .entity import WhirlpoolOvenEntity
+from .entity import WhirlpoolMicrowaveEntity, WhirlpoolOvenEntity
+from .microwave_adapter import MicrowaveAdapter
 from .oven_adapter import TourmalineOvenAdapter
 
 TIMER_ADJUSTMENTS: tuple[tuple[int, str, str], ...] = (
@@ -33,6 +34,10 @@ async def async_setup_entry(
                     oven, minutes, unique_suffix, translation_key
                 )
             )
+    entities.extend(
+        WhirlpoolMicrowaveStopButton(microwave)
+        for microwave in entry.runtime_data.microwaves
+    )
     async_add_entities(entities)
 
 
@@ -68,3 +73,16 @@ class WhirlpoolTimerAdjustButton(WhirlpoolOvenEntity, ButtonEntity):
         current = self._oven.cook_time_remaining_seconds
         new_seconds = max(0, current + (self._minutes * 60))
         self._ensure_ok(await self._oven.set_cook_duration(new_seconds))
+
+
+class WhirlpoolMicrowaveStopButton(WhirlpoolMicrowaveEntity, ButtonEntity):
+    """Button to immediately stop a microwave cycle."""
+
+    _attr_translation_key = "stop"
+    _attr_icon = "mdi:stop-circle-outline"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "stop")
+
+    async def async_press(self) -> None:
+        self._ensure_ok(await self._microwave.stop_cook())

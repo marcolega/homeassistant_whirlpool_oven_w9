@@ -10,11 +10,14 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
     BinarySensorEntityDescription,
 )
+from whirlpool.microwave import MicrowaveDoorStatus
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import WhirlpoolConfigEntry
-from .entity import WhirlpoolOvenEntity
+from .entity import WhirlpoolMicrowaveEntity, WhirlpoolOvenEntity
+from .microwave_adapter import MicrowaveAdapter
 from .oven_adapter import TourmalineOvenAdapter
 
 
@@ -62,12 +65,17 @@ async def async_setup_entry(
     entry: WhirlpoolConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Set up Whirlpool oven binary sensors."""
-    async_add_entities(
+    """Set up Whirlpool oven and microwave binary sensors."""
+    entities: list[BinarySensorEntity] = [
         WhirlpoolOvenBinarySensor(oven, description)
         for oven in entry.runtime_data.ovens
         for description in OVEN_BINARY_SENSORS
+    ]
+    entities.extend(
+        WhirlpoolMicrowaveDoorSensor(microwave)
+        for microwave in entry.runtime_data.microwaves
     )
+    async_add_entities(entities)
 
 
 class WhirlpoolOvenBinarySensor(WhirlpoolOvenEntity, BinarySensorEntity):
@@ -86,3 +94,20 @@ class WhirlpoolOvenBinarySensor(WhirlpoolOvenEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool | None:
         return self.entity_description.value_fn(self._oven)
+
+
+class WhirlpoolMicrowaveDoorSensor(WhirlpoolMicrowaveEntity, BinarySensorEntity):
+    """Door sensor for a Whirlpool microwave."""
+
+    _attr_translation_key = "door"
+    _attr_device_class = BinarySensorDeviceClass.DOOR
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "binary_porta")
+
+    @property
+    def is_on(self) -> bool | None:
+        door = self._microwave.get_door_status()
+        if door is None:
+            return None
+        return door is MicrowaveDoorStatus.Open

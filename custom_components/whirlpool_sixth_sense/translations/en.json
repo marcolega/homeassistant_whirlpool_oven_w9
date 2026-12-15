@@ -69,6 +69,34 @@
       },
       "water_tank_level": {
         "name": "Water tank level"
+      },
+      "microwave_state": {
+        "name": "State",
+        "state": {
+          "idle": "Idle",
+          "cooking": "Cooking",
+          "paused": "Paused",
+          "completed": "Completed",
+          "turningOff": "Turning off"
+        }
+      },
+      "microwave_timer_state": {
+        "name": "Timer state",
+        "state": {
+          "idle": "Idle",
+          "running": "Running",
+          "paused": "Paused",
+          "completed": "Completed"
+        }
+      },
+      "remaining_time": {
+        "name": "Remaining time"
+      },
+      "cook_power": {
+        "name": "Cooking power"
+      },
+      "cycle_count": {
+        "name": "Cycle count"
       }
     },
     "binary_sensor": {

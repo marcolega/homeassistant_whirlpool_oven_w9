@@ -51,10 +51,10 @@ class WhirlpoolOvenTimerNumber(WhirlpoolOvenEntity, NumberEntity):
         self._debounce_task: asyncio.Task[None] | None = None
         self._pending_minutes: float | None = None
 
-    def _handle_oven_update(self) -> None:
+    def _handle_update(self) -> None:
         if self._debounce_task is None:
             self._pending_minutes = None
-            super()._handle_oven_update()
+            super()._handle_update()
 
     async def async_will_remove_from_hass(self) -> None:
         if self._debounce_task is not None:

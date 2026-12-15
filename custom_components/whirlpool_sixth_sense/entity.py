@@ -7,43 +7,48 @@ from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, MANUFACTURER
+from .microwave_adapter import MicrowaveAdapter
 from .oven_adapter import TourmalineOvenAdapter
 
 
-class WhirlpoolOvenEntity(Entity):
-    """Shared base class for all Whirlpool Sixth Sense oven entities."""
+class WhirlpoolEntity(Entity):
+    """Shared base class for all Whirlpool Sixth Sense entities."""
 
     _attr_has_entity_name = True
     _attr_should_poll = False
 
-    def __init__(self, oven: TourmalineOvenAdapter, unique_id_suffix: str) -> None:
-        self._oven = oven
-        self._attr_unique_id = f"{oven.said}_{unique_id_suffix}"
+    def __init__(
+        self,
+        device: TourmalineOvenAdapter | MicrowaveAdapter,
+        unique_id_suffix: str,
+    ) -> None:
+        self._device = device
+        self._attr_unique_id = f"{device.said}_{unique_id_suffix}"
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, oven.said)},
-            name=oven.name,
+            identifiers={(DOMAIN, device.said)},
+            name=device.name,
             manufacturer=MANUFACTURER,
-            model=oven.data_model,
-            model_id=oven.model_number,
-            serial_number=oven.serial_number,
+            model=device.data_model,
+            model_id=device.model_number,
+            serial_number=device.serial_number,
         )
 
     @property
     def available(self) -> bool:
         """Return True if the appliance is online."""
-        return self._oven.online
+        return self._device.online
 
-    def _handle_oven_update(self) -> None:
+    def _handle_update(self) -> None:
         """Push state update into Home Assistant."""
         self.schedule_update_ha_state()
 
     async def async_added_to_hass(self) -> None:
         """Register WebSocket/API update callback."""
-        self._oven.register_callback(self._handle_oven_update)
+        self._device.register_callback(self._handle_update)
 
     async def async_will_remove_from_hass(self) -> None:
         """Cleanly unregister callback on unload/removal."""
-        self._oven.unregister_callback(self._handle_oven_update)
+        self._device.unregister_callback(self._handle_update)
 
     @staticmethod
     def _ensure_ok(result: bool) -> None:
@@ -51,3 +56,19 @@ class WhirlpoolOvenEntity(Entity):
             raise HomeAssistantError(
                 "Comando rifiutato o fallito dal cloud Whirlpool."
             )
+
+
+class WhirlpoolOvenEntity(WhirlpoolEntity):
+    """Shared base class for all Whirlpool Sixth Sense oven entities."""
+
+    def __init__(self, oven: TourmalineOvenAdapter, unique_id_suffix: str) -> None:
+        super().__init__(oven, unique_id_suffix)
+        self._oven = oven
+
+
+class WhirlpoolMicrowaveEntity(WhirlpoolEntity):
+    """Shared base class for all Whirlpool Sixth Sense microwave entities."""
+
+    def __init__(self, adapter: MicrowaveAdapter, unique_id_suffix: str) -> None:
+        super().__init__(adapter, unique_id_suffix)
+        self._microwave = adapter.microwave

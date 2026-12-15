@@ -149,7 +149,8 @@ def discover_ovens(manager: AppliancesManager) -> list[TourmalineOvenAdapter]:
     while still connecting them to the WebSocket + 5-min keepalive. Checking
     both lists ensures seamless compatibility today and across future bumps.
     """
-    seen: set[str] = set()
+    # Microwaves the library recognizes get their own entities
+    seen: set[str] = {appliance.said for appliance in manager.microwaves}
     adapters: list[TourmalineOvenAdapter] = []
 
     candidates: list[Appliance] = [

@@ -17,6 +17,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import BRANDS_MAP, CONF_BRAND, DEFAULT_BRAND, DEFAULT_REGION, REGIONS_MAP
+from .microwave_adapter import MicrowaveAdapter, discover_microwaves
 from .oven_adapter import TourmalineOvenAdapter, discover_ovens
 
 LOGGER = logging.getLogger(__name__)
@@ -38,6 +39,7 @@ class WhirlpoolRuntimeData:
 
     manager: AppliancesManager
     ovens: list[TourmalineOvenAdapter]
+    microwaves: list[MicrowaveAdapter]
 
 
 type WhirlpoolConfigEntry = ConfigEntry[WhirlpoolRuntimeData]
@@ -85,9 +87,16 @@ async def async_setup_entry(
         raise ConfigEntryNotReady("Connessione al cloud Whirlpool fallita.")
 
     ovens = discover_ovens(manager)
-    LOGGER.debug("Discovered %d Whirlpool oven(s)", len(ovens))
+    microwaves = discover_microwaves(manager)
+    LOGGER.debug(
+        "Discovered %d Whirlpool oven(s) and %d microwave(s)",
+        len(ovens),
+        len(microwaves),
+    )
 
-    entry.runtime_data = WhirlpoolRuntimeData(manager=manager, ovens=ovens)
+    entry.runtime_data = WhirlpoolRuntimeData(
+        manager=manager, ovens=ovens, microwaves=microwaves
+    )
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True

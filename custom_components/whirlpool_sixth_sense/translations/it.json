@@ -69,6 +69,34 @@
       },
       "water_tank_level": {
         "name": "Livello acqua"
+      },
+      "microwave_state": {
+        "name": "Stato",
+        "state": {
+          "idle": "Inattivo",
+          "cooking": "In cottura",
+          "paused": "In pausa",
+          "completed": "Completato",
+          "turningOff": "In spegnimento"
+        }
+      },
+      "microwave_timer_state": {
+        "name": "Stato timer",
+        "state": {
+          "idle": "Inattivo",
+          "running": "In corso",
+          "paused": "In pausa",
+          "completed": "Completato"
+        }
+      },
+      "remaining_time": {
+        "name": "Tempo rimanente"
+      },
+      "cook_power": {
+        "name": "Potenza di cottura"
+      },
+      "cycle_count": {
+        "name": "Numero cicli"
       }
     },
     "binary_sensor": {
