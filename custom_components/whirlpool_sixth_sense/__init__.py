@@ -25,6 +25,7 @@ from .const import (
     DOMAIN,
     REGIONS_MAP,
 )
+from .events import ApplianceUpdateEvents
 from .microwave_adapter import MicrowaveAdapter, discover_microwaves
 from .oven_adapter import TourmalineOvenAdapter, discover_ovens
 
@@ -106,6 +107,12 @@ async def async_setup_entry(
     entry.runtime_data = WhirlpoolRuntimeData(
         manager=manager, ovens=ovens, microwaves=microwaves
     )
+
+    for appliance, kind in [
+        *((oven, "oven") for oven in ovens),
+        *((microwave, "microwave") for microwave in microwaves),
+    ]:
+        entry.async_on_unload(ApplianceUpdateEvents(hass, appliance, kind).stop)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
