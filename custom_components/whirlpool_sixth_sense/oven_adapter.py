@@ -218,6 +218,11 @@ class TourmalineOvenAdapter:
         raw = self._appliance.appliance_info.raw_info
         return str(raw.get("DATA_MODEL_KEY") or self.model_number or "Sixth Sense Oven")
 
+    @property
+    def last_command_reply(self) -> dict[str, Any] | None:
+        """The cloud's reply to the last command, when the library keeps it."""
+        return getattr(self._appliance, "last_command_reply", None)
+
     def register_callback(self, callback: Callable[[], None]) -> None:
         self._appliance.register_attr_callback(callback)
 

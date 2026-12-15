@@ -81,3 +81,31 @@ def setup_message_events(
 
     manager.register_message_callback(_handle_message)
     return lambda: manager.unregister_message_callback(_handle_message)
+
+
+@callback
+def fire_command_rejected(
+    hass: HomeAssistant, said: str, appliance: str, name: str, reply: dict[str, Any]
+) -> None:
+    """Fire EVENT_CLOUD_WARNING for a command the appliance refused.
+
+    ``reply`` is the cloud's answer to the command, e.g. {"message":
+    "Negative acknowlegment received", "status": "02", ...}.
+    """
+    data: dict[str, Any] = {
+        "said": said,
+        "appliance": appliance,
+        "name": name,
+        "warnings": {
+            "command_rejected": {
+                "value": reply.get("status"),
+                "decoded": reply.get("message"),
+                "previous": None,
+            }
+        },
+        "message": reply,
+    }
+    device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, said)})
+    if device is not None:
+        data["device_id"] = device.id
+    hass.bus.async_fire(EVENT_CLOUD_WARNING, data)

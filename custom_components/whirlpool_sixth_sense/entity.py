@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from typing import NoReturn
+
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, MANUFACTURER
+from .events import fire_command_rejected
 from .microwave_adapter import MicrowaveAdapter
 from .oven_adapter import TourmalineOvenAdapter
 
@@ -50,12 +53,24 @@ class WhirlpoolEntity(Entity):
         """Cleanly unregister callback on unload/removal."""
         self._device.unregister_callback(self._handle_update)
 
-    @staticmethod
-    def _ensure_ok(result: bool) -> None:
+    def _ensure_ok(self, result: bool) -> None:
         if not result:
-            raise HomeAssistantError(
-                "Comando rifiutato o fallito dal cloud Whirlpool."
+            self._command_failed()
+
+    def _command_failed(self) -> NoReturn:
+        """Raise for a failed command, firing a warning if it was refused."""
+        reply = self._device.last_command_reply
+        if reply and reply.get("status") is not None:
+            kind = "microwave" if isinstance(self._device, MicrowaveAdapter) else "oven"
+            fire_command_rejected(
+                self.hass, self._device.said, kind, self._device.name, reply
             )
+            raise HomeAssistantError(
+                f"Comando rifiutato da {self._device.name}: "
+                f"{reply.get('message')} (stato {reply.get('status')}). "
+                "Controlla che il controllo remoto sia attivo."
+            )
+        raise HomeAssistantError("Comando rifiutato o fallito dal cloud Whirlpool.")
 
 
 class WhirlpoolOvenEntity(WhirlpoolEntity):
