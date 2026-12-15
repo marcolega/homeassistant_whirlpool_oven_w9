@@ -71,10 +71,9 @@ async def async_setup_entry(
         for oven in entry.runtime_data.ovens
         for description in OVEN_BINARY_SENSORS
     ]
-    entities.extend(
-        WhirlpoolMicrowaveDoorSensor(microwave)
-        for microwave in entry.runtime_data.microwaves
-    )
+    for microwave in entry.runtime_data.microwaves:
+        entities.append(WhirlpoolMicrowaveDoorSensor(microwave))
+        entities.append(WhirlpoolMicrowaveRemoteControlSensor(microwave))
     async_add_entities(entities)
 
 
@@ -111,3 +110,19 @@ class WhirlpoolMicrowaveDoorSensor(WhirlpoolMicrowaveEntity, BinarySensorEntity)
         if door is None:
             return None
         return door is MicrowaveDoorStatus.Open
+
+
+class WhirlpoolMicrowaveRemoteControlSensor(
+    WhirlpoolMicrowaveEntity, BinarySensorEntity
+):
+    """Remote Control switched on from the microwave's panel."""
+
+    _attr_translation_key = "remote_control"
+    _attr_icon = "mdi:remote"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "binary_controllo_remoto")
+
+    @property
+    def is_on(self) -> bool | None:
+        return self._adapter.remote_control_enabled

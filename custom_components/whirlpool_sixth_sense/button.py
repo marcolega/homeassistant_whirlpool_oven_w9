@@ -104,6 +104,11 @@ class WhirlpoolMicrowaveStartButton(WhirlpoolMicrowaveEntity, ButtonEntity):
         super().__init__(microwave, "start")
 
     async def async_press(self) -> None:
+        if self._adapter.remote_control_enabled is False:
+            raise HomeAssistantError(
+                "Controllo remoto disattivato sul microonde: abilitalo dal "
+                "pannello del microonde prima di avviare la cottura."
+            )
         try:
             await self._adapter.start_program()
         except ValueError as err:
