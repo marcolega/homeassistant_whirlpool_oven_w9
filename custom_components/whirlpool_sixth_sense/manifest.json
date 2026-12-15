@@ -8,5 +8,5 @@
   "iot_class": "cloud_push",
   "loggers": ["whirlpool", "custom_components.whirlpool_sixth_sense"],
   "requirements": ["whirlpool-sixth-sense @ git+https://github.com/marcolega/whirlpool-sixth-sense@42da0c730e7527679331093b6b8570f1f133f552"],
-  "version": "2.2.8"
+  "version": "2.2.12"
 }

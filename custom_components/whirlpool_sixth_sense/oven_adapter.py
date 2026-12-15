@@ -30,6 +30,10 @@ POSTFIX_COOK_MODE = "CycleSetCommonMode"
 POSTFIX_STEAM_LEVEL = "CycleSetSteamLevel"
 POSTFIX_STEAM_PERCENT = "CycleSetSteamPercent"
 POSTFIX_PREHEAT_ON = "CycleSetPreheatOn"
+POSTFIX_BROIL_LEVEL = "CycleSetBroilLevel"
+POSTFIX_FOOD = "CycleSetMultiRackFood"
+POSTFIX_FROZEN_CUSTOM_FOOD = "CycleSetFrozenCustomFood"
+POSTFIX_FROZEN_BAKE_FOOD = "CycleSetFrozenBakeFood"
 POSTFIX_SET_OPERATION = "OpSetOperations"
 POSTFIX_LIGHT_ON = "DisplaySetLightOn"
 POSTFIX_DOOR_OPEN = "OpStatusDoorOpen"
@@ -89,12 +93,27 @@ class TourmalineCookMode(StrEnum):
     CONVECT_BAKE = "Cottura ventilata"
     BROIL = "Grill"
     CONVECT_BROIL = "Turbo grill"
-    CONVECT_ROAST = "Maxi cooking"
-    KEEP_WARM = "Mantenere in caldo"
+    CONVECT_ROAST = "Speciale: Maxi cooking"
+    KEEP_WARM = "Speciale: Mantenere in caldo"
     FORCED_AIR = "Termoventilato"
     STEAM = "Vapore"
-    RISING = "Speciale lievitazione"
+    RISING = "Speciale: Lievitazione"
     RAPID_PREHEAT = "Preriscaldamento veloce"
+    CONVENIENCE_FOOD = "Speciale: Piatti pronti"
+    ECO_FORCED_AIR = "Speciale: Eco termoventilato"
+    DEFROST = "Speciale: Scongelamento"
+    # Special functions: started with a food code instead of a mode
+    PIZZA = "Cook 4: Pizza"
+    TARTS = "Cook 4: Crostate"
+    BISCUITS = "Cook 4: Biscotti secchi"
+    COOK_4_MENU = "Cook 4: Cook 4 menu"
+    # Frozen food ("Cottura surgelati" in the official app)
+    FROZEN_CUSTOM = "Surgelati: Personalizza"
+    FROZEN_FRIES = "Surgelati: Patate fritte"
+    FROZEN_BREAD = "Surgelati: Pane"
+    FROZEN_STRUDEL = "Surgelati: Strudel"
+    FROZEN_LASAGNA = "Surgelati: Lasagne"
+    FROZEN_PIZZA = "Surgelati: Pizza"
 
 
 COOK_MODE_TO_CODE: dict[TourmalineCookMode, str] = {
@@ -109,6 +128,9 @@ COOK_MODE_TO_CODE: dict[TourmalineCookMode, str] = {
     TourmalineCookMode.CONVECT_ROAST: "16",
     TourmalineCookMode.RISING: "23",
     TourmalineCookMode.KEEP_WARM: "24",
+    TourmalineCookMode.CONVENIENCE_FOOD: "20",
+    TourmalineCookMode.ECO_FORCED_AIR: "25",
+    TourmalineCookMode.DEFROST: "26",
 }
 
 _CODE_TO_COOK_MODE: dict[str, TourmalineCookMode] = {
@@ -124,20 +146,93 @@ _CODE_TO_COOK_MODE: dict[str, TourmalineCookMode] = {
     "19": TourmalineCookMode.RISING,
     "23": TourmalineCookMode.RISING,
     "24": TourmalineCookMode.KEEP_WARM,
+    "20": TourmalineCookMode.CONVENIENCE_FOOD,
+    "25": TourmalineCookMode.ECO_FORCED_AIR,
+    "26": TourmalineCookMode.DEFROST,
 }
 
+# Special functions: food code and the temperature the official app proposes
+# (food attribute, code, temperature)
+FOOD_MODES: dict[TourmalineCookMode, tuple[str, str, float]] = {
+    TourmalineCookMode.COOK_4_MENU: (POSTFIX_FOOD, "1", 190.0),
+    TourmalineCookMode.BISCUITS: (POSTFIX_FOOD, "2", 135.0),
+    TourmalineCookMode.TARTS: (POSTFIX_FOOD, "4", 160.0),
+    TourmalineCookMode.PIZZA: (POSTFIX_FOOD, "5", 220.0),
+    TourmalineCookMode.FROZEN_CUSTOM: (POSTFIX_FROZEN_CUSTOM_FOOD, "1", 200.0),
+    TourmalineCookMode.FROZEN_FRIES: (POSTFIX_FROZEN_CUSTOM_FOOD, "2", 230.0),
+    TourmalineCookMode.FROZEN_BREAD: (POSTFIX_FROZEN_CUSTOM_FOOD, "3", 180.0),
+    TourmalineCookMode.FROZEN_STRUDEL: (POSTFIX_FROZEN_CUSTOM_FOOD, "5", 200.0),
+    TourmalineCookMode.FROZEN_LASAGNA: (POSTFIX_FROZEN_BAKE_FOOD, "4", 230.0),
+    TourmalineCookMode.FROZEN_PIZZA: (POSTFIX_FROZEN_BAKE_FOOD, "5", 250.0),
+}
+_FOOD_CODE_TO_MODE: dict[tuple[str, str], TourmalineCookMode] = {
+    (postfix, code): mode for mode, (postfix, code, _temp) in FOOD_MODES.items()
+}
+_FOOD_POSTFIXES: tuple[str, ...] = tuple(
+    dict.fromkeys(postfix for postfix, _code, _temp in FOOD_MODES.values())
+)
+
+# Modes the official app starts without a temperature: the oven picks it
+NO_TEMP_MODES: frozenset[TourmalineCookMode] = frozenset(
+    {
+        TourmalineCookMode.CONVENIENCE_FOOD,
+        TourmalineCookMode.DEFROST,
+        TourmalineCookMode.BISCUITS,
+    }
+)
+
+# Temperature to show when choosing a special mode (what the app/oven uses)
+SPECIAL_DEFAULT_TEMPS: dict[TourmalineCookMode, float] = {
+    **{mode: temp for mode, (_postfix, _code, temp) in FOOD_MODES.items()},
+    TourmalineCookMode.CONVENIENCE_FOOD: 170.0,
+}
+
+# Modes for which the official app offers preheating
+PREHEAT_MODES: frozenset[TourmalineCookMode] = frozenset(
+    {
+        TourmalineCookMode.BAKE,
+        TourmalineCookMode.CONVECT_BAKE,
+        TourmalineCookMode.FORCED_AIR,
+        # The Cook 4 functions; the official app offers no preheat for frozen food
+        TourmalineCookMode.COOK_4_MENU,
+        TourmalineCookMode.BISCUITS,
+        TourmalineCookMode.TARTS,
+        TourmalineCookMode.PIZZA,
+    }
+)
+
+# Grill modes and their levels (the oven display shows low/medium/high)
+BROIL_MODES: frozenset[TourmalineCookMode] = frozenset(
+    {TourmalineCookMode.BROIL, TourmalineCookMode.CONVECT_BROIL}
+)
+BROIL_LEVELS: dict[str, str] = {"low": "1", "medium": "3", "high": "5"}
+DEFAULT_BROIL_LEVEL = "high"
+
+# Grouped like the official app menus (Speciale, Cook 4, Cottura surgelati)
 SELECTABLE_COOK_MODES: list[str] = [
     TourmalineCookMode.BAKE.value,
     TourmalineCookMode.CONVECT_BAKE.value,
+    TourmalineCookMode.FORCED_AIR.value,
     TourmalineCookMode.BROIL.value,
     TourmalineCookMode.CONVECT_BROIL.value,
+    TourmalineCookMode.RAPID_PREHEAT.value,
+    TourmalineCookMode.STEAM.value,
+    TourmalineCookMode.CONVENIENCE_FOOD.value,
+    TourmalineCookMode.DEFROST.value,
+    TourmalineCookMode.RISING.value,
+    TourmalineCookMode.ECO_FORCED_AIR.value,
     TourmalineCookMode.CONVECT_ROAST.value,
     TourmalineCookMode.KEEP_WARM.value,
-    TourmalineCookMode.FORCED_AIR.value,
-    TourmalineCookMode.STEAM.value,
-    TourmalineCookMode.RISING.value,
-    TourmalineCookMode.RAPID_PREHEAT.value,
-    TourmalineCookMode.STANDBY.value,
+    TourmalineCookMode.TARTS.value,
+    TourmalineCookMode.PIZZA.value,
+    TourmalineCookMode.COOK_4_MENU.value,
+    TourmalineCookMode.BISCUITS.value,
+    TourmalineCookMode.FROZEN_CUSTOM.value,
+    TourmalineCookMode.FROZEN_FRIES.value,
+    TourmalineCookMode.FROZEN_BREAD.value,
+    TourmalineCookMode.FROZEN_STRUDEL.value,
+    TourmalineCookMode.FROZEN_LASAGNA.value,
+    TourmalineCookMode.FROZEN_PIZZA.value,
 ]
 
 
@@ -192,6 +287,92 @@ class TourmalineOvenAdapter:
     ) -> None:
         self._appliance = appliance
         self._prefix = f"{cavity_prefix}_"
+        # Cook time for the next start, kept in Home Assistant while the oven
+        # is off: the oven ignores a cook time sent while idle
+        self._next_cook_seconds: int | None = None
+        self._next_cook_listeners: list[Callable[[], None]] = []
+        # Choices for the next start, kept in Home Assistant like the cook time
+        self._selected_mode: TourmalineCookMode = TourmalineCookMode.BAKE
+        self._preheat = False
+        self._broil_level = DEFAULT_BROIL_LEVEL
+        # Last mode and target the running cook got: the cloud echoes a
+        # modify with 0 for every attribute it did not carry
+        self._running_mode: TourmalineCookMode | None = None
+        self._running_target: float | None = None
+
+    @property
+    def next_cook_seconds(self) -> int | None:
+        return self._next_cook_seconds
+
+    def set_next_cook_seconds(self, seconds: int) -> None:
+        self._next_cook_seconds = max(0, int(seconds))
+        self._notify_next_cook()
+
+    def _notify_next_cook(self) -> None:
+        for listener in list(self._next_cook_listeners):
+            listener()
+
+    @property
+    def selected_mode(self) -> TourmalineCookMode:
+        """Mode chosen on the climate for the next start."""
+        return self._selected_mode
+
+    def set_selected_mode(self, mode: TourmalineCookMode) -> None:
+        if mode is not self._selected_mode:
+            self._selected_mode = mode
+            self._notify_next_cook()
+
+    @property
+    def shown_mode(self) -> TourmalineCookMode:
+        """The running mode, or the one chosen for the next start."""
+        if self.is_active:
+            mode = self.cook_mode or self._running_mode
+            if mode is not None and mode is not TourmalineCookMode.STANDBY:
+                return mode
+        return self._selected_mode
+
+    @property
+    def preheat(self) -> bool:
+        """Preheat chosen for the next start."""
+        return self._preheat
+
+    def set_preheat(self, on: bool) -> None:
+        self._preheat = bool(on)
+        self._notify_next_cook()
+
+    @property
+    def broil_level(self) -> str:
+        """Grill level: chosen for the next start, or the running one."""
+        if self.is_active and self.shown_mode in BROIL_MODES:
+            raw = self._get_cavity_attr(POSTFIX_BROIL_LEVEL)
+            for name, code in BROIL_LEVELS.items():
+                if code == raw:
+                    return name
+        return self._broil_level
+
+    def choose_broil_level(self, level: str) -> None:
+        """Grill level for the next start; sends nothing."""
+        if level not in BROIL_LEVELS:
+            raise ValueError(level)
+        self._broil_level = level
+        self._notify_next_cook()
+
+    async def set_broil_level(self, level: str) -> bool:
+        """Choose the grill level; a running grill changes at once."""
+        self.choose_broil_level(level)
+        mode = self.shown_mode
+        if self.is_active and mode in BROIL_MODES and (
+            target := self.target_temperature
+        ):
+            return await self.set_cook(mode=mode, target_temp=target, modify=True)
+        return True
+
+    def add_next_cook_listener(self, listener: Callable[[], None]) -> None:
+        self._next_cook_listeners.append(listener)
+
+    def remove_next_cook_listener(self, listener: Callable[[], None]) -> None:
+        if listener in self._next_cook_listeners:
+            self._next_cook_listeners.remove(listener)
 
     @property
     def appliance(self) -> HttpAppliance:
@@ -296,11 +477,19 @@ class TourmalineOvenAdapter:
     def target_temperature(self) -> float | None:
         raw_temp = self._get_cavity_int(POSTFIX_TARGET_TEMP)
         if raw_temp is None or raw_temp <= 0:
-            return None
-        return round(raw_temp / 10, 1)
+            # A modify echo reports 0: keep the target the cook really has
+            return self._running_target if self.is_active else None
+        self._running_target = round(raw_temp / 10, 1)
+        return self._running_target
 
     @property
     def cook_mode(self) -> TourmalineCookMode | None:
+        for postfix in _FOOD_POSTFIXES:
+            food = self._get_cavity_attr(postfix)
+            if food and food != "0" and (
+                food_mode := _FOOD_CODE_TO_MODE.get((postfix, food))
+            ) is not None:
+                return food_mode
         code = self._get_cavity_attr(POSTFIX_COOK_MODE)
         if code is None:
             return None
@@ -409,10 +598,30 @@ class TourmalineOvenAdapter:
         if mode is TourmalineCookMode.STANDBY:
             return await self.stop_cook()
 
-        attrs: dict[str, str] = {
-            self._prefix + POSTFIX_COOK_MODE: COOK_MODE_TO_CODE[mode],
-            self._prefix + POSTFIX_TARGET_TEMP: str(round(target_temp * 10)),
-        }
+        if modify and cook_time_seconds is None:
+            # Without the cook time a modify removes the timer (the oven then
+            # counts 12 hours): carry the time left
+            cook_time_seconds = self.cook_time_remaining_seconds or None
+
+        if mode in FOOD_MODES:
+            # The official app starts these with the food code, no mode
+            food_postfix, food_code, _default = FOOD_MODES[mode]
+            attrs: dict[str, str] = {
+                self._prefix + food_postfix: food_code,
+                self._prefix + POSTFIX_TARGET_TEMP: str(round(target_temp * 10)),
+            }
+        else:
+            attrs = {
+                self._prefix + POSTFIX_COOK_MODE: COOK_MODE_TO_CODE[mode],
+                self._prefix + POSTFIX_TARGET_TEMP: str(round(target_temp * 10)),
+            }
+        if mode in NO_TEMP_MODES:
+            # Like the official app: the oven picks the temperature
+            attrs.pop(self._prefix + POSTFIX_TARGET_TEMP)
+        if mode in BROIL_MODES:
+            attrs[self._prefix + POSTFIX_BROIL_LEVEL] = BROIL_LEVELS[
+                self._broil_level
+            ]
         if mode is TourmalineCookMode.STEAM and self.has_cavity_attr(
             POSTFIX_STEAM_LEVEL
         ):
@@ -423,17 +632,34 @@ class TourmalineOvenAdapter:
         ):
             attrs[self._prefix + POSTFIX_STEAM_LEVEL] = "0"
 
-        if modify and (preheat := self.preheat_enabled) is not None:
-            attrs[self._prefix + POSTFIX_PREHEAT_ON] = "1" if preheat else "0"
+        if modify:
+            if (preheat := self.preheat_enabled) is not None:
+                attrs[self._prefix + POSTFIX_PREHEAT_ON] = "1" if preheat else "0"
+        elif mode in PREHEAT_MODES:
+            attrs[self._prefix + POSTFIX_PREHEAT_ON] = "1" if self._preheat else "0"
 
         if cook_time_seconds is not None and cook_time_seconds > 0:
             attrs[self._prefix + POSTFIX_COOK_TIME_SET] = str(int(cook_time_seconds))
 
         attrs[self._prefix + POSTFIX_SET_OPERATION] = OP_MODIFY if modify else OP_START
+        self._running_mode = mode
+        self._running_target = target_temp
         return await self._appliance.send_attributes(attrs)
 
     async def set_cook_duration(self, seconds: int) -> bool:
         clamped = max(0, int(seconds))
+        if self.is_active and clamped > 0:
+            # A modify carrying only the time makes the oven report target 0:
+            # send it with the running mode and temperature
+            mode = self.cook_mode or self._running_mode
+            target = self.target_temperature
+            if mode is not None and mode is not TourmalineCookMode.STANDBY and target:
+                return await self.set_cook(
+                    mode=mode,
+                    target_temp=target,
+                    cook_time_seconds=clamped,
+                    modify=True,
+                )
         attrs: dict[str, str] = {
             self._prefix + POSTFIX_COOK_TIME_SET: str(clamped),
         }
