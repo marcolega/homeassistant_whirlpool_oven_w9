@@ -136,6 +136,11 @@ class MicrowaveAdapter:
             {ATTR_DISPLAY_BRIGHTNESS: str(clamped)}
         )
 
+    @property
+    def last_command_reply(self) -> dict[str, Any] | None:
+        """The cloud's reply to the last command, when the library keeps it."""
+        return getattr(self._microwave, "last_command_reply", None)
+
     def register_callback(self, callback: Callable[[], None]) -> None:
         self._microwave.register_attr_callback(callback)
 

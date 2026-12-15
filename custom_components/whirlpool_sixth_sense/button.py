@@ -113,7 +113,5 @@ class WhirlpoolMicrowaveStartButton(WhirlpoolMicrowaveEntity, ButtonEntity):
             await self._adapter.start_program()
         except ValueError as err:
             raise HomeAssistantError(f"Parametri non validi: {err}") from err
-        except RuntimeError as err:
-            raise HomeAssistantError(
-                "Comando rifiutato o fallito dal cloud Whirlpool."
-            ) from err
+        except RuntimeError:
+            self._command_failed()
