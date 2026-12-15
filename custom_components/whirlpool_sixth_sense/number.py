@@ -16,7 +16,11 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import WhirlpoolConfigEntry
-from .entity import WhirlpoolMicrowaveSettingEntity, WhirlpoolOvenEntity
+from .entity import (
+    WhirlpoolMicrowaveEntity,
+    WhirlpoolMicrowaveSettingEntity,
+    WhirlpoolOvenEntity,
+)
 from .microwave_adapter import MicrowaveAdapter, ProgramSpec, programs_supported
 from .oven_adapter import TourmalineOvenAdapter
 
@@ -33,6 +37,8 @@ async def async_setup_entry(
     for oven in entry.runtime_data.ovens:
         entities.append(WhirlpoolOvenTimerNumber(oven))
         entities.append(WhirlpoolDisplayBrightnessNumber(oven))
+    for microwave in entry.runtime_data.microwaves:
+        entities.append(WhirlpoolMicrowaveDisplayBrightnessNumber(microwave))
     if programs_supported():
         for microwave in entry.runtime_data.microwaves:
             entities.append(WhirlpoolMicrowaveTempNumber(microwave))
@@ -234,3 +240,31 @@ class WhirlpoolMicrowaveDelayNumber(_WhirlpoolMicrowaveSettingNumber):
 
     def _store(self, value: float) -> None:
         self._adapter.settings.delay_minutes = int(round(value))
+
+
+class WhirlpoolMicrowaveDisplayBrightnessNumber(
+    WhirlpoolMicrowaveEntity, NumberEntity
+):
+    """Display brightness percentage of a microwave."""
+
+    _attr_translation_key = "display_brightness"
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_icon = "mdi:brightness-6"
+    _attr_native_unit_of_measurement = PERCENTAGE
+    _attr_native_min_value = 0
+    _attr_native_max_value = 100
+    _attr_native_step = 10
+    _attr_mode = NumberMode.SLIDER
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "display_brightness")
+
+    @property
+    def native_value(self) -> float | None:
+        val = self._adapter.display_brightness
+        return float(val) if val is not None else None
+
+    async def async_set_native_value(self, value: float) -> None:
+        self._ensure_ok(
+            await self._adapter.set_display_brightness(int(round(value)))
+        )

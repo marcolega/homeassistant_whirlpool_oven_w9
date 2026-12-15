@@ -8,6 +8,9 @@ from typing import Any
 
 from whirlpool.appliancesmanager import AppliancesManager
 
+ATTR_DISPLAY_BRIGHTNESS = "Sys_DisplaySetBrightnessPercent"
+ATTR_REMOTE_CONTROL_ENABLED = "XCat_RemoteSetRemoteControlEnable"
+
 try:
     from whirlpool.httpapi.microwave import Microwave as HttpMicrowave
 except ImportError:  # whirlpool-sixth-sense without the HTTP microwave
@@ -102,6 +105,36 @@ class MicrowaveAdapter:
         if val is not None:
             return val
         return self._microwave.get_raw_data() is not None
+
+    def _get_attr(self, key: str) -> str | None:
+        raw = self._microwave.get_raw_data()
+        if not raw:
+            return None
+        entry = raw.get("attributes", {}).get(key)
+        if not isinstance(entry, dict):
+            return None
+        val = entry.get("value")
+        return None if val is None else str(val)
+
+    @property
+    def remote_control_enabled(self) -> bool | None:
+        """Whether Remote Control is on, set from the microwave's panel."""
+        val = self._get_attr(ATTR_REMOTE_CONTROL_ENABLED)
+        return None if val is None else val == "1"
+
+    @property
+    def display_brightness(self) -> int | None:
+        val = self._get_attr(ATTR_DISPLAY_BRIGHTNESS)
+        try:
+            return None if val is None else int(val)
+        except ValueError:
+            return None
+
+    async def set_display_brightness(self, percent: int) -> bool:
+        clamped = max(0, min(100, int(percent)))
+        return await self._microwave.send_attributes(
+            {ATTR_DISPLAY_BRIGHTNESS: str(clamped)}
+        )
 
     def register_callback(self, callback: Callable[[], None]) -> None:
         self._microwave.register_attr_callback(callback)
