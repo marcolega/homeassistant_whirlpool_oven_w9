@@ -12,10 +12,12 @@ from homeassistant.components.number import (
 )
 from homeassistant.const import EntityCategory, PERCENTAGE, UnitOfTemperature, UnitOfTime
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 
 from . import WhirlpoolConfigEntry
+from .const import DEFAULT_COOK_TIME_SECONDS
 from .entity import (
     WhirlpoolMicrowaveEntity,
     WhirlpoolMicrowaveSettingEntity,
@@ -47,8 +49,13 @@ async def async_setup_entry(
     async_add_entities(entities)
 
 
-class WhirlpoolOvenTimerNumber(WhirlpoolOvenEntity, NumberEntity):
-    """Settable cooking timer duration (in minutes) with debounce."""
+class WhirlpoolOvenTimerNumber(WhirlpoolOvenEntity, NumberEntity, RestoreEntity):
+    """Cooking timer in minutes.
+
+    While the oven cooks it shows the minutes left and a change modifies the
+    running cook (debounced). While it is off it is the cook time for the next
+    start, kept in Home Assistant: the oven ignores a cook time sent while idle.
+    """
 
     _attr_translation_key = "cook_timer"
     _attr_icon = "mdi:timer-edit-outline"
@@ -64,12 +71,27 @@ class WhirlpoolOvenTimerNumber(WhirlpoolOvenEntity, NumberEntity):
         self._debounce_task: asyncio.Task[None] | None = None
         self._pending_minutes: float | None = None
 
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._oven.add_next_cook_listener(self.async_write_ha_state)
+        if self._oven.next_cook_seconds is not None:
+            return
+        if (last := await self.async_get_last_state()) is None:
+            return
+        try:
+            minutes = float(last.state)
+        except ValueError:
+            return
+        if self.native_min_value <= minutes <= self.native_max_value:
+            self._oven.set_next_cook_seconds(round(minutes) * 60)
+
     def _handle_update(self) -> None:
         if self._debounce_task is None:
             self._pending_minutes = None
             super()._handle_update()
 
     async def async_will_remove_from_hass(self) -> None:
+        self._oven.remove_next_cook_listener(self.async_write_ha_state)
         if self._debounce_task is not None:
             self._debounce_task.cancel()
             self._debounce_task = None
@@ -79,30 +101,42 @@ class WhirlpoolOvenTimerNumber(WhirlpoolOvenEntity, NumberEntity):
     def native_value(self) -> float:
         if self._pending_minutes is not None:
             return self._pending_minutes
+        if not self._oven.is_active:
+            seconds = self._oven.next_cook_seconds
+            if seconds is None:
+                seconds = DEFAULT_COOK_TIME_SECONDS
+            return float(round(seconds / 60))
         seconds = self._oven.cook_time_remaining_seconds
         return float(math.ceil(seconds / 60)) if seconds > 0 else 0.0
 
     async def async_set_native_value(self, value: float) -> None:
-        self._pending_minutes = value
+        minutes = int(round(value))
+        if not self._oven.is_active:
+            self._oven.set_next_cook_seconds(minutes * 60)
+            return
+
+        self._pending_minutes = float(minutes)
         self.async_write_ha_state()
 
         if self._debounce_task is not None:
             self._debounce_task.cancel()
 
         self._debounce_task = self.hass.async_create_task(
-            self._async_debounced_set(int(round(value)))
+            self._async_debounced_set(minutes)
         )
 
     async def _async_debounced_set(self, minutes: int) -> None:
         try:
             await asyncio.sleep(TIMER_DEBOUNCE_SECONDS)
-            await self._oven.set_cook_duration(minutes * 60)
+            self._ensure_ok(await self._oven.set_cook_duration(minutes * 60))
         except asyncio.CancelledError:
             return
         finally:
-            self._debounce_task = None
-            self._pending_minutes = None
-            self.async_write_ha_state()
+            # A newer press replaced this task: leave its state alone
+            if self._debounce_task is asyncio.current_task():
+                self._debounce_task = None
+                self._pending_minutes = None
+                self.async_write_ha_state()
 
 
 class WhirlpoolDisplayBrightnessNumber(WhirlpoolOvenEntity, NumberEntity):
@@ -146,8 +180,15 @@ class _WhirlpoolMicrowaveSettingNumber(
             value = float(last.state)
         except ValueError:
             return
+        value = self._restore_value(
+            value, last.attributes.get("unit_of_measurement")
+        )
         if self.native_min_value <= value <= self.native_max_value:
             self._store(value)
+
+    def _restore_value(self, value: float, unit: str | None) -> float:
+        """Value to restore from the last state, in today's unit."""
+        return value
 
     def _applies(self, spec: ProgramSpec) -> bool:
         """Whether the chosen program takes this setting."""
@@ -202,16 +243,21 @@ class WhirlpoolMicrowaveTempNumber(_WhirlpoolMicrowaveSettingNumber):
 
 
 class WhirlpoolMicrowaveDurationNumber(_WhirlpoolMicrowaveSettingNumber):
-    """Cook time for the next start; 0 means no cook time."""
+    """Cook time for the next start in seconds; 0 means no cook time.
+
+    While a cycle runs it shows the time left instead.
+
+    The step grows with the time, like the microwave's own panel: 5 s up to
+    1 minute, 10 s up to 2 minutes, 30 s up to 10 minutes, then 1 minute.
+    """
 
     _attr_translation_key = "microwave_duration"
     _attr_icon = "mdi:timer-edit-outline"
     _attr_device_class = NumberDeviceClass.DURATION
-    _attr_native_unit_of_measurement = UnitOfTime.MINUTES
+    _attr_native_unit_of_measurement = UnitOfTime.SECONDS
     _attr_native_min_value = 0
-    _attr_native_max_value = 180
-    _attr_native_step = 0.5
-    _setting = "duration_minutes"
+    _attr_native_max_value = 10800
+    _setting = "duration_seconds"
 
     def __init__(self, microwave: MicrowaveAdapter) -> None:
         super().__init__(microwave, "duration")
@@ -219,9 +265,53 @@ class WhirlpoolMicrowaveDurationNumber(_WhirlpoolMicrowaveSettingNumber):
     def _applies(self, spec: ProgramSpec) -> bool:
         return spec.duration_allowed
 
+    @property
+    def _remaining(self) -> int | None:
+        """Time left of the running cycle, shown in place of the setting."""
+        state = self._microwave.get_cavity_state()
+        if state is None or state.name not in ("Cooking", "Paused"):
+            return None
+        remaining = self._microwave.get_cook_time_remaining()
+        return remaining if remaining and remaining > 0 else None
+
+    @property
+    def native_value(self) -> float:
+        if (remaining := self._remaining) is not None:
+            return float(remaining)
+        return float(self._adapter.settings.duration_seconds)
+
+    async def async_set_native_value(self, value: float) -> None:
+        if self._remaining is not None:
+            raise HomeAssistantError(
+                "Il microonde sta cuocendo: il tempo si può cambiare a cottura "
+                "ferma."
+            )
+        await super().async_set_native_value(value)
+
+    @property
+    def native_step(self) -> float:
+        seconds = int(self.native_value)
+        if seconds < 60:
+            return 5
+        if seconds < 120:
+            return 10
+        if seconds < 600:
+            return 30
+        return 60
+
+    def _restore_value(self, value: float, unit: str | None) -> float:
+        # Up to 2.2.10 the cook time was kept in minutes
+        return value * 60 if unit == UnitOfTime.MINUTES else value
+
+    def _store(self, value: float) -> None:
+        self._adapter.settings.duration_seconds = max(0, round(value))
+
 
 class WhirlpoolMicrowaveDelayNumber(_WhirlpoolMicrowaveSettingNumber):
-    """Delayed start for the next start, on the programs that allow it."""
+    """Delayed start for the next start, on the programs that allow it.
+
+    While a delayed start waits it shows the minutes left instead.
+    """
 
     _attr_translation_key = "microwave_delay"
     _attr_icon = "mdi:clock-start"
@@ -237,6 +327,34 @@ class WhirlpoolMicrowaveDelayNumber(_WhirlpoolMicrowaveSettingNumber):
 
     def _applies(self, spec: ProgramSpec) -> bool:
         return spec.delay_allowed
+
+    @property
+    def _remaining(self) -> int | None:
+        """Minutes left before a delayed start, shown in place of the setting."""
+        mwo = self._microwave
+        if not getattr(mwo, "get_delayed_start", lambda: False)():
+            return None
+        seconds = mwo.get_delay_time_remaining()
+        return math.ceil(seconds / 60) if seconds and seconds > 0 else None
+
+    @property
+    def available(self) -> bool:
+        # Shown while the delay runs even if another program is now chosen
+        return self._remaining is not None or super().available
+
+    @property
+    def native_value(self) -> float:
+        if (remaining := self._remaining) is not None:
+            return float(remaining)
+        return float(self._adapter.settings.delay_minutes)
+
+    async def async_set_native_value(self, value: float) -> None:
+        if self._remaining is not None:
+            raise HomeAssistantError(
+                "Avvio ritardato in corso: il ritardo si può cambiare solo a "
+                "microonde fermo."
+            )
+        await super().async_set_native_value(value)
 
     def _store(self, value: float) -> None:
         self._adapter.settings.delay_minutes = int(round(value))

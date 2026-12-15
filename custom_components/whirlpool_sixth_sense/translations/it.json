@@ -38,6 +38,9 @@
       },
       "microwave_preheat": {
         "name": "Preriscaldamento"
+      },
+      "oven_preheat": {
+        "name": "Preriscaldamento"
       }
     },
     "sensor": {
@@ -157,6 +160,9 @@
       },
       "microwave_start": {
         "name": "Avvia"
+      },
+      "start": {
+        "name": "Avvia"
       }
     },
     "select": {
@@ -178,6 +184,78 @@
       },
       "microwave_power": {
         "name": "Potenza microonde"
+      },
+      "oven_broil_level": {
+        "name": "Livello grill",
+        "state": {
+          "low": "Basso",
+          "medium": "Medio",
+          "high": "Alto"
+        }
+      }
+    },
+    "climate": {
+      "microwave": {
+        "state_attributes": {
+          "preset_mode": {
+            "name": "Programma",
+            "state": {
+              "microwave": "Microonde",
+              "crisp": "Croccante",
+              "convect_bake": "Termoventilato",
+              "convect_bake_microwave": "Termoventilato + microonde",
+              "grill": "Grill",
+              "grill_microwave": "Grill + microonde",
+              "turbo_grill": "Turbo grill",
+              "turbo_grill_microwave": "Turbo grill + microonde",
+              "rapid_preheat": "Preriscaldamento veloce",
+              "keep_warm": "Mantenere in caldo",
+              "bread_proof": "Lievitazione"
+            }
+          },
+          "hvac_action": {
+            "name": "Azione",
+            "state": {
+              "off": "Spento",
+              "heating": "In cottura",
+              "preheating": "Preriscaldamento",
+              "idle": "In pausa"
+            }
+          },
+          "fan_mode": {
+            "name": "Potenza",
+            "state": {
+              "90": "90 W",
+              "160": "160 W",
+              "350": "350 W",
+              "500": "500 W",
+              "650": "650 W",
+              "800": "800 W",
+              "1000": "1000 W"
+            }
+          }
+        },
+        "state": {
+          "off": "Spento",
+          "heat": "Cottura"
+        }
+      },
+      "oven": {
+        "state": {
+          "off": "Spento",
+          "heat": "Cottura"
+        },
+        "state_attributes": {
+          "hvac_action": {
+            "name": "Azione",
+            "state": {
+              "off": "Spento",
+              "heating": "In cottura",
+              "preheating": "Preriscaldamento",
+              "idle": "In pausa"
+            }
+          }
+        }
       }
     }
   }

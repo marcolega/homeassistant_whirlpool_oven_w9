@@ -89,6 +89,20 @@ class WhirlpoolMicrowaveEntity(WhirlpoolEntity):
         self._adapter = adapter
         self._microwave = adapter.microwave
 
+    async def _start_program(self) -> None:
+        """Start the chosen program with the chosen settings."""
+        if self._adapter.remote_control_enabled is False:
+            raise HomeAssistantError(
+                "Controllo remoto disattivato sul microonde: abilitalo dal "
+                "pannello del microonde prima di avviare la cottura."
+            )
+        try:
+            await self._adapter.start_program()
+        except ValueError as err:
+            raise HomeAssistantError(f"Parametri non validi: {err}") from err
+        except RuntimeError:
+            self._command_failed()
+
 
 class WhirlpoolMicrowaveSettingEntity(WhirlpoolMicrowaveEntity):
     """A cooking parameter kept in Home Assistant until the start button.

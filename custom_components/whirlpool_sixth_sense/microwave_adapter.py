@@ -10,6 +10,7 @@ from whirlpool.appliancesmanager import AppliancesManager
 
 ATTR_DISPLAY_BRIGHTNESS = "Sys_DisplaySetBrightnessPercent"
 ATTR_REMOTE_CONTROL_ENABLED = "XCat_RemoteSetRemoteControlEnable"
+ATTR_CYCLE_TARGET_TEMP = "Mwo_CycleSetTargetTemp"
 
 try:
     from whirlpool.httpapi.microwave import Microwave as HttpMicrowave
@@ -43,7 +44,7 @@ class MicrowaveCookSettings:
     program: str = "microwave"
     power_watts: int = 1000
     target_temp: int = 160
-    duration_minutes: float = 1.0
+    duration_seconds: int = 60
     delay_minutes: int = 0
     preheat: bool = False
 
@@ -155,6 +156,40 @@ class MicrowaveAdapter:
             self._settings_listeners.remove(listener)
 
     @property
+    def running_program(self) -> str | None:
+        """Program the microwave is running, read from its mode attributes.
+
+        Each program sets its mode attribute to its own value while it runs
+        and back to 0 at the end, e.g. Mwo_ModeSetBroilAndGrill 4.
+        """
+        if PROGRAM_SPECS is None:
+            return None
+        for program, spec in PROGRAM_SPECS.items():
+            if self._get_attr(spec.mode_attribute) == spec.mode_value:
+                return program.value
+        return None
+
+    @property
+    def running_target_temp(self) -> float | None:
+        """Target temperature of the running cycle in degrees Celsius."""
+        val = self._get_attr(ATTR_CYCLE_TARGET_TEMP)
+        try:
+            tenths = None if val is None else int(val)
+        except ValueError:
+            return None
+        return tenths / 10 if tenths else None
+
+    def set_target_temp(self, temp: float) -> None:
+        """Set the temperature for the next start, within the program's range."""
+        spec = self.program_spec
+        if spec.temp_range is None:
+            return
+        low, high = spec.temp_range
+        step = 5
+        self.settings.target_temp = min(max(round(temp / step) * step, low), high)
+        self.settings_changed()
+
+    @property
     def program_spec(self) -> ProgramSpec:
         """What the chosen program takes."""
         return PROGRAM_SPECS[MicrowaveProgram(self.settings.program)]
@@ -193,7 +228,7 @@ class MicrowaveAdapter:
         if spec.preheat_selectable:
             kwargs["preheat"] = settings.preheat
         if spec.duration_allowed:
-            kwargs["duration_seconds"] = round(settings.duration_minutes * 60)
+            kwargs["duration_seconds"] = settings.duration_seconds
         if spec.delay_allowed:
             kwargs["delay_seconds"] = settings.delay_minutes * 60
         if not await self._microwave.start_program(

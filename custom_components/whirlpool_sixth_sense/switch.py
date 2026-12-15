@@ -16,7 +16,7 @@ from .entity import (
     WhirlpoolOvenEntity,
 )
 from .microwave_adapter import MicrowaveAdapter, programs_supported
-from .oven_adapter import TourmalineOvenAdapter
+from .oven_adapter import PREHEAT_MODES, TourmalineOvenAdapter
 
 
 async def async_setup_entry(
@@ -28,6 +28,9 @@ async def async_setup_entry(
     entities: list[SwitchEntity] = [
         WhirlpoolControlLockSwitch(oven) for oven in entry.runtime_data.ovens
     ]
+    entities.extend(
+        WhirlpoolOvenPreheatSwitch(oven) for oven in entry.runtime_data.ovens
+    )
     entities.extend(
         WhirlpoolMicrowaveControlLockSwitch(microwave)
         for microwave in entry.runtime_data.microwaves
@@ -112,3 +115,44 @@ class WhirlpoolMicrowavePreheatSwitch(
     async def async_turn_off(self, **kwargs: Any) -> None:
         self._adapter.settings.preheat = False
         self._adapter.settings_changed()
+
+
+class WhirlpoolOvenPreheatSwitch(WhirlpoolOvenEntity, SwitchEntity, RestoreEntity):
+    """Preheat choice for the next oven start, like the microwave's.
+
+    Unavailable for the modes the official app offers no preheat for.
+    """
+
+    _attr_translation_key = "oven_preheat"
+    _attr_icon = "mdi:thermometer-chevron-up"
+
+    def __init__(self, oven: TourmalineOvenAdapter) -> None:
+        super().__init__(oven, "preheat")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self._oven.shown_mode in PREHEAT_MODES
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self._oven.add_next_cook_listener(self.async_write_ha_state)
+        if (last := await self.async_get_last_state()) is not None and (
+            last.state in ("on", "off")
+        ):
+            self._oven.set_preheat(last.state == "on")
+
+    async def async_will_remove_from_hass(self) -> None:
+        self._oven.remove_next_cook_listener(self.async_write_ha_state)
+        await super().async_will_remove_from_hass()
+
+    @property
+    def is_on(self) -> bool:
+        if self._oven.is_active and (running := self._oven.preheat_enabled) is not None:
+            return running
+        return self._oven.preheat
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        self._oven.set_preheat(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        self._oven.set_preheat(False)

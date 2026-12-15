@@ -24,6 +24,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.typing import StateType
 from homeassistant.util import dt as dt_util
+from whirlpool.microwave import MicrowaveCavityState
 
 from . import WhirlpoolConfigEntry
 from .entity import WhirlpoolMicrowaveEntity, WhirlpoolOvenEntity
@@ -221,6 +222,7 @@ async def async_setup_entry(
             WhirlpoolMicrowaveSensor(microwave, description)
             for description in MICROWAVE_SENSORS
         )
+        entities.append(WhirlpoolMicrowaveEndTimeSensor(microwave))
     async_add_entities(entities)
 
 
@@ -283,6 +285,38 @@ class WhirlpoolOvenEndTimeSensor(WhirlpoolOvenEntity, SensorEntity):
         # Hysteresis: avoid jittering the timestamp on minor drift
         if self._cached_end is None or abs(estimated - self._cached_end) > timedelta(
             seconds=60
+        ):
+            self._cached_end = estimated
+        return self._cached_end
+
+
+class WhirlpoolMicrowaveEndTimeSensor(WhirlpoolMicrowaveEntity, SensorEntity):
+    """Estimated end of the running microwave cycle, like the oven's."""
+
+    _attr_translation_key = "cook_end_time"
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_icon = "mdi:clock-check-outline"
+
+    def __init__(self, microwave: MicrowaveAdapter) -> None:
+        super().__init__(microwave, "sensor_fine_cottura")
+        self._cached_end: datetime | None = None
+
+    @property
+    def native_value(self) -> datetime | None:
+        mwo = self._microwave
+        remaining = mwo.get_cook_time_remaining()
+        if (
+            mwo.get_cavity_state() is not MicrowaveCavityState.Cooking
+            or not remaining
+            or remaining <= 0
+        ):
+            self._cached_end = None
+            return None
+
+        estimated = dt_util.utcnow() + timedelta(seconds=remaining)
+        # Microwave cycles are short: tolerate less drift than the oven
+        if self._cached_end is None or abs(estimated - self._cached_end) > timedelta(
+            seconds=15
         ):
             self._cached_end = estimated
         return self._cached_end

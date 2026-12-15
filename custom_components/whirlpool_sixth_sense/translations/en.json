@@ -38,6 +38,9 @@
       },
       "microwave_preheat": {
         "name": "Preheat"
+      },
+      "oven_preheat": {
+        "name": "Preheat"
       }
     },
     "sensor": {
@@ -157,6 +160,9 @@
       },
       "microwave_start": {
         "name": "Start"
+      },
+      "start": {
+        "name": "Start"
       }
     },
     "select": {
@@ -178,6 +184,78 @@
       },
       "microwave_power": {
         "name": "Microwave power"
+      },
+      "oven_broil_level": {
+        "name": "Grill level",
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
+      }
+    },
+    "climate": {
+      "microwave": {
+        "state_attributes": {
+          "preset_mode": {
+            "name": "Program",
+            "state": {
+              "microwave": "Microwave",
+              "crisp": "Crisp",
+              "convect_bake": "Convection",
+              "convect_bake_microwave": "Convection + microwave",
+              "grill": "Grill",
+              "grill_microwave": "Grill + microwave",
+              "turbo_grill": "Turbo grill",
+              "turbo_grill_microwave": "Turbo grill + microwave",
+              "rapid_preheat": "Rapid preheat",
+              "keep_warm": "Keep warm",
+              "bread_proof": "Bread proofing"
+            }
+          },
+          "hvac_action": {
+            "name": "Action",
+            "state": {
+              "off": "Off",
+              "heating": "Cooking",
+              "preheating": "Preheating",
+              "idle": "Paused"
+            }
+          },
+          "fan_mode": {
+            "name": "Power",
+            "state": {
+              "90": "90 W",
+              "160": "160 W",
+              "350": "350 W",
+              "500": "500 W",
+              "650": "650 W",
+              "800": "800 W",
+              "1000": "1000 W"
+            }
+          }
+        },
+        "state": {
+          "off": "Off",
+          "heat": "Cooking"
+        }
+      },
+      "oven": {
+        "state": {
+          "off": "Off",
+          "heat": "Cooking"
+        },
+        "state_attributes": {
+          "hvac_action": {
+            "name": "Action",
+            "state": {
+              "off": "Off",
+              "heating": "Cooking",
+              "preheating": "Preheating",
+              "idle": "Paused"
+            }
+          }
+        }
       }
     }
   }

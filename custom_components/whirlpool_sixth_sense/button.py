@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from homeassistant.components.button import ButtonEntity
+from homeassistant.components.climate import DOMAIN as CLIMATE_DOMAIN
+from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_ON
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import WhirlpoolConfigEntry
+from .const import DEFAULT_COOK_TIME_SECONDS, DOMAIN
 from .entity import WhirlpoolMicrowaveEntity, WhirlpoolOvenEntity
 from .microwave_adapter import MicrowaveAdapter, programs_supported
 from .oven_adapter import TourmalineOvenAdapter
@@ -28,6 +32,7 @@ async def async_setup_entry(
     """Set up Whirlpool oven buttons."""
     entities: list[ButtonEntity] = []
     for oven in entry.runtime_data.ovens:
+        entities.append(WhirlpoolOvenStartButton(oven))
         entities.append(WhirlpoolOvenStopButton(oven))
         for minutes, unique_suffix, translation_key in TIMER_ADJUSTMENTS:
             entities.append(
@@ -45,6 +50,34 @@ async def async_setup_entry(
             for microwave in entry.runtime_data.microwaves
         )
     async_add_entities(entities)
+
+
+class WhirlpoolOvenStartButton(WhirlpoolOvenEntity, ButtonEntity):
+    """Start the oven with the mode and temperature chosen on its climate.
+
+    Same as turning the climate on; the chosen mode and temperature live
+    there.
+    """
+
+    _attr_translation_key = "start"
+    _attr_icon = "mdi:play-circle-outline"
+
+    def __init__(self, oven: TourmalineOvenAdapter) -> None:
+        super().__init__(oven, "start")
+
+    async def async_press(self) -> None:
+        climate_id = er.async_get(self.hass).async_get_entity_id(
+            CLIMATE_DOMAIN, DOMAIN, f"{self._oven.said}_Upper_climate"
+        )
+        if climate_id is None:
+            raise HomeAssistantError("Entità climate del forno non trovata.")
+        await self.hass.services.async_call(
+            CLIMATE_DOMAIN,
+            SERVICE_TURN_ON,
+            {ATTR_ENTITY_ID: climate_id},
+            blocking=True,
+            context=self._context,
+        )
 
 
 class WhirlpoolOvenStopButton(WhirlpoolOvenEntity, ButtonEntity):
@@ -76,6 +109,13 @@ class WhirlpoolTimerAdjustButton(WhirlpoolOvenEntity, ButtonEntity):
         self._attr_icon = "mdi:timer-plus" if minutes > 0 else "mdi:timer-minus"
 
     async def async_press(self) -> None:
+        if not self._oven.is_active:
+            # Off: change the cook time for the next start, kept in HA
+            current = self._oven.next_cook_seconds
+            if current is None:
+                current = DEFAULT_COOK_TIME_SECONDS
+            self._oven.set_next_cook_seconds(current + self._minutes * 60)
+            return
         current = self._oven.cook_time_remaining_seconds
         new_seconds = max(0, current + (self._minutes * 60))
         self._ensure_ok(await self._oven.set_cook_duration(new_seconds))
@@ -104,14 +144,4 @@ class WhirlpoolMicrowaveStartButton(WhirlpoolMicrowaveEntity, ButtonEntity):
         super().__init__(microwave, "start")
 
     async def async_press(self) -> None:
-        if self._adapter.remote_control_enabled is False:
-            raise HomeAssistantError(
-                "Controllo remoto disattivato sul microonde: abilitalo dal "
-                "pannello del microonde prima di avviare la cottura."
-            )
-        try:
-            await self._adapter.start_program()
-        except ValueError as err:
-            raise HomeAssistantError(f"Parametri non validi: {err}") from err
-        except RuntimeError:
-            self._command_failed()
+        await self._start_program()
