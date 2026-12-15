@@ -15,8 +15,16 @@ from homeassistant.const import CONF_EMAIL, CONF_PASSWORD, CONF_REGION, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.device_registry import DeviceEntry
 
-from .const import BRANDS_MAP, CONF_BRAND, DEFAULT_BRAND, DEFAULT_REGION, REGIONS_MAP
+from .const import (
+    BRANDS_MAP,
+    CONF_BRAND,
+    DEFAULT_BRAND,
+    DEFAULT_REGION,
+    DOMAIN,
+    REGIONS_MAP,
+)
 from .microwave_adapter import MicrowaveAdapter, discover_microwaves
 from .oven_adapter import TourmalineOvenAdapter, discover_ovens
 
@@ -110,3 +118,15 @@ async def async_unload_entry(
     if unload_ok:
         await entry.runtime_data.manager.disconnect()
     return unload_ok
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: WhirlpoolConfigEntry, device_entry: DeviceEntry
+) -> bool:
+    """Allow removing a device that is no longer on the Whirlpool account."""
+    data = entry.runtime_data
+    current = {device.said for device in [*data.ovens, *data.microwaves]}
+    return not any(
+        domain == DOMAIN and said in current
+        for domain, said in device_entry.identifiers
+    )
