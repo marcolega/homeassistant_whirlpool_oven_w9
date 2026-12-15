@@ -15,12 +15,9 @@ from .const import DOMAIN
 EVENT_CLOUD_WARNING = f"{DOMAIN}_warning"
 
 # Attributes that carry warnings and requests to the user rather than
-# readings: alerts and fault codes (``...AlertStatus...``), Remote Control
-# and the display messages.
-WARNING_ATTRIBUTES = (
-    "XCat_RemoteSetRemoteControlEnable",
-    "Mwo_DisplaySetZonedMessage",
-)
+# readings or settings: alerts and fault codes (``...AlertStatus...``) and
+# the display messages. Remote Control is a setting with its own entity.
+WARNING_ATTRIBUTES = ("Mwo_DisplaySetZonedMessage",)
 
 
 def _is_warning_attribute(attribute: str) -> bool:
