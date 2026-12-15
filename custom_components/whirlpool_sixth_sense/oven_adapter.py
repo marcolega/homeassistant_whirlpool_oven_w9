@@ -218,15 +218,6 @@ class TourmalineOvenAdapter:
         raw = self._appliance.appliance_info.raw_info
         return str(raw.get("DATA_MODEL_KEY") or self.model_number or "Sixth Sense Oven")
 
-    def raw_attributes(self) -> dict[str, str]:
-        """Every attribute value the cloud reported, as strings."""
-        raw = self._appliance.get_raw_data() or {}
-        return {
-            key: str(entry.get("value"))
-            for key, entry in raw.get("attributes", {}).items()
-            if isinstance(entry, dict)
-        }
-
     def register_callback(self, callback: Callable[[], None]) -> None:
         self._appliance.register_attr_callback(callback)
 

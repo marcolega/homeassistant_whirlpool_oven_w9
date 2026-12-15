@@ -25,7 +25,7 @@ from .const import (
     DOMAIN,
     REGIONS_MAP,
 )
-from .events import ApplianceUpdateEvents
+from .events import setup_message_events
 from .microwave_adapter import MicrowaveAdapter, discover_microwaves
 from .oven_adapter import TourmalineOvenAdapter, discover_ovens
 
@@ -108,11 +108,16 @@ async def async_setup_entry(
         manager=manager, ovens=ovens, microwaves=microwaves
     )
 
-    for appliance, kind in [
-        *((oven, "oven") for oven in ovens),
-        *((microwave, "microwave") for microwave in microwaves),
-    ]:
-        entry.async_on_unload(ApplianceUpdateEvents(hass, appliance, kind).stop)
+    stop_events = setup_message_events(
+        hass,
+        manager,
+        {
+            **{oven.said: ("oven", oven.name) for oven in ovens},
+            **{mwo.said: ("microwave", mwo.name) for mwo in microwaves},
+        },
+    )
+    if stop_events is not None:
+        entry.async_on_unload(stop_events)
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
