@@ -146,7 +146,8 @@ class WhirlpoolDisplayBrightnessNumber(WhirlpoolOvenEntity, NumberEntity):
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:brightness-6"
     _attr_native_unit_of_measurement = PERCENTAGE
-    _attr_native_min_value = 0
+    # The appliance refuses 0%; 10% is the lowest it takes.
+    _attr_native_min_value = 10
     _attr_native_max_value = 100
     _attr_native_step = 10
     _attr_mode = NumberMode.SLIDER
@@ -369,7 +370,8 @@ class WhirlpoolMicrowaveDisplayBrightnessNumber(
     _attr_entity_category = EntityCategory.CONFIG
     _attr_icon = "mdi:brightness-6"
     _attr_native_unit_of_measurement = PERCENTAGE
-    _attr_native_min_value = 0
+    # The appliance refuses 0%; 10% is the lowest it takes.
+    _attr_native_min_value = 10
     _attr_native_max_value = 100
     _attr_native_step = 10
     _attr_mode = NumberMode.SLIDER

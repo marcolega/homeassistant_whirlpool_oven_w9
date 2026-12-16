@@ -583,7 +583,8 @@ class TourmalineOvenAdapter:
         )
 
     async def set_display_brightness(self, percent: int) -> bool:
-        clamped = max(0, min(100, int(percent)))
+        # The appliance refuses 0%: the lowest brightness it takes is 10%.
+        clamped = max(10, min(100, int(percent)))
         return await self._appliance.send_attributes(
             {ATTR_DISPLAY_BRIGHTNESS: str(clamped)}
         )
