@@ -3,84 +3,76 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from whirlpool.appliancesmanager import AppliancesManager
+from whirlpool.appliance import Appliance
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
 
 from .const import DOMAIN
 
+if TYPE_CHECKING:
+    from whirlpool.types import ApplianceAlert
+
 EVENT_CLOUD_WARNING = f"{DOMAIN}_warning"
 
-# Attributes that carry warnings and requests to the user rather than
-# readings or settings: alerts and fault codes (``...AlertStatus...``) and
-# the display messages. Remote Control is a setting with its own entity.
-WARNING_ATTRIBUTES = ("Mwo_DisplaySetZonedMessage",)
 
-
-def _is_warning_attribute(attribute: str) -> bool:
-    return "AlertStatus" in attribute or attribute in WARNING_ATTRIBUTES
-
-
-def warning_changes(message: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """The warning attributes the message changes, with their decoded names.
-
-    A full resync repeats unchanged values; those are left out by comparing
-    with the previous values the cloud sends along.
-    """
-    processed = message.get("processedValueMap") or {}
-    previous = processed.get("previousValueMap") or {}
-    return {
-        attribute: {
-            "value": value,
-            "decoded": processed.get(attribute),
-            "previous": previous.get(attribute),
-        }
-        for attribute, value in (message.get("attributeMap") or {}).items()
-        if _is_warning_attribute(attribute)
-        and (attribute not in previous or str(previous[attribute]) != str(value))
-    }
-
-
-def setup_message_events(
+def setup_alert_events(
     hass: HomeAssistant,
-    manager: AppliancesManager,
-    appliances: dict[str, tuple[str, str]],
+    appliances: list[tuple[Appliance, str, str]],
 ) -> Callable[[], None] | None:
     """Fire EVENT_CLOUD_WARNING for each cloud message that changes a warning.
 
-    ``appliances`` maps each SAID to its kind and name. The changed warnings
-    are under ``warnings``; the message is passed whole (attributeMap,
-    processedValueMap with the decoded value names and previous values,
-    timestamp, ...) under ``message``.
+    ``appliances`` lists each library appliance with its kind and name. The
+    library reports the alerts and display messages that change (e.g. the
+    oven's "PreheatComplete" notification); the event carries them under
+    ``warnings``, each with its value, decoded name and previous value.
 
     Returns the function that stops the events, or None when the installed
-    whirlpool-sixth-sense cannot pass messages on.
+    whirlpool-sixth-sense cannot report alerts.
     """
-    if not hasattr(manager, "register_message_callback"):
+    if not all(hasattr(app, "register_alert_callback") for app, _, _ in appliances):
         return None
 
-    @callback
-    def _handle_message(message: dict[str, Any]) -> None:
-        if not (warnings := warning_changes(message)):
-            return
-        said = message.get("said")
-        data: dict[str, Any] = {
-            "said": said,
-            "warnings": warnings,
-            "message": message,
-        }
-        if said in appliances:
-            data["appliance"], data["name"] = appliances[said]
-        device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, said)})
-        if device is not None:
-            data["device_id"] = device.id
-        hass.bus.async_fire(EVENT_CLOUD_WARNING, data)
+    def _listener(
+        said: str, kind: str, name: str
+    ) -> Callable[[list[ApplianceAlert]], None]:
+        @callback
+        def _handle_alerts(alerts: list[ApplianceAlert]) -> None:
+            data: dict[str, Any] = {
+                "said": said,
+                "appliance": kind,
+                "name": name,
+                "warnings": {
+                    alert.attribute: {
+                        "value": alert.value,
+                        "decoded": alert.decoded,
+                        "previous": alert.previous,
+                    }
+                    for alert in alerts
+                },
+            }
+            device = dr.async_get(hass).async_get_device(
+                identifiers={(DOMAIN, said)}
+            )
+            if device is not None:
+                data["device_id"] = device.id
+            hass.bus.async_fire(EVENT_CLOUD_WARNING, data)
 
-    manager.register_message_callback(_handle_message)
-    return lambda: manager.unregister_message_callback(_handle_message)
+        return _handle_alerts
+
+    listeners = [
+        (app, _listener(app.said, kind, name)) for app, kind, name in appliances
+    ]
+    for app, listener in listeners:
+        app.register_alert_callback(listener)
+
+    def _stop() -> None:
+        for app, listener in listeners:
+            app.unregister_alert_callback(listener)
+
+    return _stop
 
 
 @callback
