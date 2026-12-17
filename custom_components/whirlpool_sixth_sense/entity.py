@@ -15,6 +15,9 @@ from .oven_adapter import TourmalineOvenAdapter
 
 # What the microwave's display says while it waits for the door.
 DOOR_CHECK_MESSAGE = "Apri e chiudi la porta prima di iniziare"
+# The cloud's status for a command the appliance refused; "-1" means the
+# appliance did not answer in time.
+COMMAND_REFUSED = "02"
 
 
 class WhirlpoolEntity(Entity):
@@ -66,7 +69,8 @@ class WhirlpoolEntity(Entity):
         if reply and reply.get("status") is not None:
             is_microwave = isinstance(self._device, MicrowaveAdapter)
             reasons: dict[str, dict[str, Any]] = {}
-            if is_microwave and self._device.door_check_required:
+            refused = str(reply.get("status")) == COMMAND_REFUSED
+            if refused and is_microwave and self._device.door_check_required:
                 reasons[ATTR_LIMITED_CYCLE] = {
                     "value": "1",
                     "decoded": DOOR_CHECK_MESSAGE,
@@ -80,7 +84,11 @@ class WhirlpoolEntity(Entity):
                 reply,
                 reasons,
             )
-            raise HomeAssistantError(f"{self._device.name}: comando non accettato.")
+            if refused:
+                raise HomeAssistantError(f"{self._device.name}: comando non accettato.")
+            raise HomeAssistantError(
+                f"{self._device.name}: nessuna risposta al comando, riprova."
+            )
         raise HomeAssistantError(
             f"{self._device.name}: comando non riuscito, il cloud Whirlpool non "
             "risponde."
