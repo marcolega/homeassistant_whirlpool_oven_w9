@@ -77,12 +77,19 @@ def setup_alert_events(
 
 @callback
 def fire_command_rejected(
-    hass: HomeAssistant, said: str, appliance: str, name: str, reply: dict[str, Any]
+    hass: HomeAssistant,
+    said: str,
+    appliance: str,
+    name: str,
+    reply: dict[str, Any],
+    reasons: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Fire EVENT_CLOUD_WARNING for a command the appliance refused.
 
     ``reply`` is the cloud's answer to the command, e.g. {"message":
-    "Negative acknowlegment received", "status": "02", ...}.
+    "Negative acknowlegment received", "status": "02", ...}; it never says
+    why. ``reasons`` adds the warnings the appliance's state explains the
+    refusal with, e.g. the microwave waiting for the door to be opened.
     """
     data: dict[str, Any] = {
         "said": said,
@@ -93,7 +100,8 @@ def fire_command_rejected(
                 "value": reply.get("status"),
                 "decoded": reply.get("message"),
                 "previous": None,
-            }
+            },
+            **(reasons or {}),
         },
         "message": reply,
     }
