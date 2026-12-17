@@ -11,6 +11,10 @@ from whirlpool.appliancesmanager import AppliancesManager
 ATTR_DISPLAY_BRIGHTNESS = "Sys_DisplaySetBrightnessPercent"
 ATTR_REMOTE_CONTROL_ENABLED = "XCat_RemoteSetRemoteControlEnable"
 ATTR_CYCLE_TARGET_TEMP = "Mwo_CycleSetTargetTemp"
+# 1 after a power cycle (and at times on its own) until the door is opened
+# and closed; meanwhile the microwave refuses microwave cooking and its
+# display says "Apri e chiudi la porta prima di iniziare".
+ATTR_LIMITED_CYCLE = "Mwo_CycleStatusLimitedCycle"
 
 try:
     from whirlpool.httpapi.microwave import Microwave as HttpMicrowave
@@ -122,6 +126,11 @@ class MicrowaveAdapter:
         """Whether Remote Control is on, set from the microwave's panel."""
         val = self._get_attr(ATTR_REMOTE_CONTROL_ENABLED)
         return None if val is None else val == "1"
+
+    @property
+    def door_check_required(self) -> bool:
+        """Whether the door must be opened and closed before cooking."""
+        return self._get_attr(ATTR_LIMITED_CYCLE) == "1"
 
     @property
     def display_brightness(self) -> int | None:

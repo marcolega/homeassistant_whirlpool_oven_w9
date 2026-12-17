@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import NoReturn
+from typing import Any, NoReturn
 
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
@@ -10,8 +10,11 @@ from homeassistant.helpers.entity import Entity
 
 from .const import DOMAIN, MANUFACTURER
 from .events import fire_command_rejected
-from .microwave_adapter import MicrowaveAdapter
+from .microwave_adapter import ATTR_LIMITED_CYCLE, MicrowaveAdapter
 from .oven_adapter import TourmalineOvenAdapter
+
+# What the microwave's display says while it waits for the door.
+DOOR_CHECK_MESSAGE = "Apri e chiudi la porta prima di iniziare"
 
 
 class WhirlpoolEntity(Entity):
@@ -61,16 +64,27 @@ class WhirlpoolEntity(Entity):
         """Raise for a failed command, firing a warning if it was refused."""
         reply = self._device.last_command_reply
         if reply and reply.get("status") is not None:
-            kind = "microwave" if isinstance(self._device, MicrowaveAdapter) else "oven"
+            is_microwave = isinstance(self._device, MicrowaveAdapter)
+            reasons: dict[str, dict[str, Any]] = {}
+            if is_microwave and self._device.door_check_required:
+                reasons[ATTR_LIMITED_CYCLE] = {
+                    "value": "1",
+                    "decoded": DOOR_CHECK_MESSAGE,
+                    "previous": None,
+                }
             fire_command_rejected(
-                self.hass, self._device.said, kind, self._device.name, reply
+                self.hass,
+                self._device.said,
+                "microwave" if is_microwave else "oven",
+                self._device.name,
+                reply,
+                reasons,
             )
-            raise HomeAssistantError(
-                f"Comando rifiutato da {self._device.name}: "
-                f"{reply.get('message')} (stato {reply.get('status')}). "
-                "Controlla che il controllo remoto sia attivo."
-            )
-        raise HomeAssistantError("Comando rifiutato o fallito dal cloud Whirlpool.")
+            raise HomeAssistantError(f"{self._device.name}: comando non accettato.")
+        raise HomeAssistantError(
+            f"{self._device.name}: comando non riuscito, il cloud Whirlpool non "
+            "risponde."
+        )
 
 
 class WhirlpoolOvenEntity(WhirlpoolEntity):
