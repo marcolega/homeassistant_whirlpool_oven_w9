@@ -81,15 +81,15 @@ def fire_command_rejected(
     said: str,
     appliance: str,
     name: str,
-    reply: dict[str, Any],
+    status: str,
     reasons: dict[str, dict[str, Any]] | None = None,
 ) -> None:
-    """Fire EVENT_CLOUD_WARNING for a command the appliance refused.
+    """Fire EVENT_CLOUD_WARNING for a command the appliance did not run.
 
-    ``reply`` is the cloud's answer to the command, e.g. {"message":
-    "Negative acknowlegment received", "status": "02", ...}; it never says
-    why. ``reasons`` adds the warnings the appliance's state explains the
-    refusal with, e.g. the microwave waiting for the door to be opened.
+    ``status`` is the library's CommandStatus value, e.g. "refused" or
+    "timeout"; the cloud never says why. ``reasons`` adds the warnings the
+    appliance's state explains the refusal with, e.g. the microwave waiting
+    for the door to be opened.
     """
     data: dict[str, Any] = {
         "said": said,
@@ -97,13 +97,12 @@ def fire_command_rejected(
         "name": name,
         "warnings": {
             "command_rejected": {
-                "value": reply.get("status"),
-                "decoded": reply.get("message"),
+                "value": status,
+                "decoded": None,
                 "previous": None,
             },
             **(reasons or {}),
         },
-        "message": reply,
     }
     device = dr.async_get(hass).async_get_device(identifiers={(DOMAIN, said)})
     if device is not None:

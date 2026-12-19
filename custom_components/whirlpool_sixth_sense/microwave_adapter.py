@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from whirlpool.appliancesmanager import AppliancesManager
+from whirlpool.types import CommandResult
 
 ATTR_DISPLAY_BRIGHTNESS = "Sys_DisplaySetBrightnessPercent"
 ATTR_REMOTE_CONTROL_ENABLED = "XCat_RemoteSetRemoteControlEnable"
@@ -140,17 +141,12 @@ class MicrowaveAdapter:
         except ValueError:
             return None
 
-    async def set_display_brightness(self, percent: int) -> bool:
+    async def set_display_brightness(self, percent: int) -> CommandResult:
         # The appliance refuses 0%: the lowest brightness it takes is 10%.
         clamped = max(10, min(100, int(percent)))
         return await self._microwave.send_attributes(
             {ATTR_DISPLAY_BRIGHTNESS: str(clamped)}
         )
-
-    @property
-    def last_command_reply(self) -> dict[str, Any] | None:
-        """The cloud's reply to the last command, when the library keeps it."""
-        return getattr(self._microwave, "last_command_reply", None)
 
     def register_callback(self, callback: Callable[[], None]) -> None:
         self._microwave.register_attr_callback(callback)
@@ -222,7 +218,7 @@ class MicrowaveAdapter:
         for listener in list(self._settings_listeners):
             listener()
 
-    async def start_program(self) -> None:
+    async def start_program(self) -> CommandResult:
         """Start the chosen program, passing only what it takes.
 
         Raises ValueError with the library's message for a value the
@@ -241,10 +237,9 @@ class MicrowaveAdapter:
             kwargs["duration_seconds"] = settings.duration_seconds
         if spec.delay_allowed:
             kwargs["delay_seconds"] = settings.delay_minutes * 60
-        if not await self._microwave.start_program(
+        return await self._microwave.start_program(
             MicrowaveProgram(settings.program), **kwargs
-        ):
-            raise RuntimeError("start refused")
+        )
 
     def get_diagnostics(self) -> dict[str, Any]:
         raw = self._microwave.get_raw_data() or {}

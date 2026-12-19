@@ -10,6 +10,7 @@ from typing import Any
 from whirlpool.appliance import Appliance
 from whirlpool.appliancesmanager import AppliancesManager
 from whirlpool.httpapi.appliance import Appliance as HttpAppliance
+from whirlpool.types import CommandResult, CommandStatus
 
 LOGGER = logging.getLogger(__name__)
 
@@ -357,7 +358,7 @@ class TourmalineOvenAdapter:
         self._broil_level = level
         self._notify_next_cook()
 
-    async def set_broil_level(self, level: str) -> bool:
+    async def set_broil_level(self, level: str) -> CommandResult:
         """Choose the grill level; a running grill changes at once."""
         self.choose_broil_level(level)
         mode = self.shown_mode
@@ -365,7 +366,7 @@ class TourmalineOvenAdapter:
             target := self.target_temperature
         ):
             return await self.set_cook(mode=mode, target_temp=target, modify=True)
-        return True
+        return CommandResult(CommandStatus.OK)
 
     def add_next_cook_listener(self, listener: Callable[[], None]) -> None:
         self._next_cook_listeners.append(listener)
@@ -398,11 +399,6 @@ class TourmalineOvenAdapter:
     def data_model(self) -> str:
         raw = self._appliance.appliance_info.raw_info
         return str(raw.get("DATA_MODEL_KEY") or self.model_number or "Sixth Sense Oven")
-
-    @property
-    def last_command_reply(self) -> dict[str, Any] | None:
-        """The cloud's reply to the last command, when the library keeps it."""
-        return getattr(self._appliance, "last_command_reply", None)
 
     def register_callback(self, callback: Callable[[], None]) -> None:
         self._appliance.register_attr_callback(callback)
@@ -572,17 +568,17 @@ class TourmalineOvenAdapter:
     def preheat_enabled(self) -> bool | None:
         return self._get_cavity_bool(POSTFIX_PREHEAT_ON)
 
-    async def set_light(self, on: bool) -> bool:
+    async def set_light(self, on: bool) -> CommandResult:
         return await self._appliance.send_attributes(
             {self._prefix + POSTFIX_LIGHT_ON: "1" if on else "0"}
         )
 
-    async def set_control_locked(self, locked: bool) -> bool:
+    async def set_control_locked(self, locked: bool) -> CommandResult:
         return await self._appliance.send_attributes(
             {ATTR_CONTROL_LOCK: "1" if locked else "0"}
         )
 
-    async def set_display_brightness(self, percent: int) -> bool:
+    async def set_display_brightness(self, percent: int) -> CommandResult:
         # The appliance refuses 0%: the lowest brightness it takes is 10%.
         clamped = max(10, min(100, int(percent)))
         return await self._appliance.send_attributes(
@@ -595,7 +591,7 @@ class TourmalineOvenAdapter:
         target_temp: float,
         cook_time_seconds: int | None = None,
         modify: bool = False,
-    ) -> bool:
+    ) -> CommandResult:
         if mode is TourmalineCookMode.STANDBY:
             return await self.stop_cook()
 
@@ -647,7 +643,7 @@ class TourmalineOvenAdapter:
         self._running_target = target_temp
         return await self._appliance.send_attributes(attrs)
 
-    async def set_cook_duration(self, seconds: int) -> bool:
+    async def set_cook_duration(self, seconds: int) -> CommandResult:
         clamped = max(0, int(seconds))
         if self.is_active and clamped > 0:
             # A modify carrying only the time makes the oven report target 0:
@@ -668,7 +664,7 @@ class TourmalineOvenAdapter:
             attrs[self._prefix + POSTFIX_SET_OPERATION] = OP_MODIFY
         return await self._appliance.send_attributes(attrs)
 
-    async def stop_cook(self) -> bool:
+    async def stop_cook(self) -> CommandResult:
         return await self._appliance.send_attributes(
             {self._prefix + POSTFIX_SET_OPERATION: OP_CANCEL}
         )

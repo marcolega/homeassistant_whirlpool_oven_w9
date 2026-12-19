@@ -7,6 +7,7 @@ from typing import Any, NoReturn
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.entity import Entity
+from whirlpool.types import CommandResult, CommandStatus
 
 from .const import DOMAIN, MANUFACTURER
 from .events import fire_command_rejected
@@ -15,9 +16,6 @@ from .oven_adapter import TourmalineOvenAdapter
 
 # What the microwave's display says while it waits for the door.
 DOOR_CHECK_MESSAGE = "Apri e chiudi la porta prima di iniziare"
-# The cloud's status for a command the appliance refused; "-1" means the
-# appliance did not answer in time.
-COMMAND_REFUSED = "02"
 
 
 class WhirlpoolEntity(Entity):
@@ -59,39 +57,39 @@ class WhirlpoolEntity(Entity):
         """Cleanly unregister callback on unload/removal."""
         self._device.unregister_callback(self._handle_update)
 
-    def _ensure_ok(self, result: bool) -> None:
+    def _ensure_ok(self, result: CommandResult) -> None:
         if not result:
-            self._command_failed()
+            self._command_failed(result)
 
-    def _command_failed(self) -> NoReturn:
-        """Raise for a failed command, firing a warning if it was refused."""
-        reply = self._device.last_command_reply
-        if reply and reply.get("status") is not None:
-            is_microwave = isinstance(self._device, MicrowaveAdapter)
-            reasons: dict[str, dict[str, Any]] = {}
-            refused = str(reply.get("status")) == COMMAND_REFUSED
-            if refused and is_microwave and self._device.door_check_required:
-                reasons[ATTR_LIMITED_CYCLE] = {
-                    "value": "1",
-                    "decoded": DOOR_CHECK_MESSAGE,
-                    "previous": None,
-                }
-            fire_command_rejected(
-                self.hass,
-                self._device.said,
-                "microwave" if is_microwave else "oven",
-                self._device.name,
-                reply,
-                reasons,
-            )
-            if refused:
-                raise HomeAssistantError(f"{self._device.name}: comando non accettato.")
+    def _command_failed(self, result: CommandResult) -> NoReturn:
+        """Raise for a failed command, firing a warning if the appliance got it."""
+        status = result.status
+        if status is CommandStatus.FAILED:
             raise HomeAssistantError(
-                f"{self._device.name}: nessuna risposta al comando, riprova."
+                f"{self._device.name}: comando non riuscito, il cloud Whirlpool non "
+                "risponde."
             )
+        is_microwave = isinstance(self._device, MicrowaveAdapter)
+        reasons: dict[str, dict[str, Any]] = {}
+        refused = status is CommandStatus.REFUSED
+        if refused and is_microwave and self._device.door_check_required:
+            reasons[ATTR_LIMITED_CYCLE] = {
+                "value": "1",
+                "decoded": DOOR_CHECK_MESSAGE,
+                "previous": None,
+            }
+        fire_command_rejected(
+            self.hass,
+            self._device.said,
+            "microwave" if is_microwave else "oven",
+            self._device.name,
+            status.value,
+            reasons,
+        )
+        if refused:
+            raise HomeAssistantError(f"{self._device.name}: comando non accettato.")
         raise HomeAssistantError(
-            f"{self._device.name}: comando non riuscito, il cloud Whirlpool non "
-            "risponde."
+            f"{self._device.name}: nessuna risposta al comando, riprova."
         )
 
 
@@ -119,11 +117,10 @@ class WhirlpoolMicrowaveEntity(WhirlpoolEntity):
                 "pannello del microonde prima di avviare la cottura."
             )
         try:
-            await self._adapter.start_program()
+            result = await self._adapter.start_program()
         except ValueError as err:
             raise HomeAssistantError(f"Parametri non validi: {err}") from err
-        except RuntimeError:
-            self._command_failed()
+        self._ensure_ok(result)
 
 
 class WhirlpoolMicrowaveSettingEntity(WhirlpoolMicrowaveEntity):
